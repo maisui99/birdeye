@@ -1,0 +1,17 @@
+# Python
+.venv/
+__pycache__/
+*.py[cod]
+
+# 运行产物
+.birdeye-cache/
+birdeye-report/
+assets/
+report.html
+report.csv
+
+# 示例报告里的图片来自网络，不随仓库分发
+示例报告/
+
+# macOS
+.DS_Store

@@ -1,0 +1,3 @@
+#!/bin/bash
+export PYTHONPATH="/Users/bytedance/Doubao/chats/2026-12-06/new-chat/birdeye/src"
+exec "/Users/bytedance/Doubao/chats/2026-12-06/new-chat/birdeye/.venv/bin/python" -m birdeye "$@"
