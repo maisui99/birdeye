@@ -7,10 +7,10 @@ HERE="$(cd "$(dirname "$0")" && pwd)"
 cd "$HERE"
 
 PY=""
-for c in python3.12 python3.11 python3.13 python3; do
+for c in python3.13 python3.12 python3.11 python3; do
   if command -v "$c" >/dev/null 2>&1; then PY="$c"; break; fi
 done
-[ -z "$PY" ] && { echo "找不到 python3，请先安装（推荐 Homebrew: brew install python@3.12）"; exit 1; }
+[ -z "$PY" ] && { echo "找不到 python3，请先安装（推荐 Homebrew: brew install python@3.13）"; exit 1; }
 
 echo "→ 使用 $PY ($($PY -V))"
 if [ ! -x ".venv/bin/python" ]; then

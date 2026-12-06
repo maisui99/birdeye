@@ -1,3 +1,5 @@
 #!/bin/bash
-export PYTHONPATH="/Users/bytedance/Doubao/chats/2026-12-06/new-chat/birdeye/src"
-exec "/Users/bytedance/Doubao/chats/2026-12-06/new-chat/birdeye/.venv/bin/python" -m birdeye "$@"
+# 按脚本自身位置解析，换机器、换目录都能直接运行
+HERE="$(cd "$(dirname "$0")/.." && pwd)"
+export PYTHONPATH="$HERE/src"
+exec "$HERE/.venv/bin/python" -m birdeye "$@"

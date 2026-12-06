@@ -212,6 +212,11 @@ def analyze_image(path: Path, workdir: Path, make_visuals: bool = True,
         res.grade = grade(res.score)
         if not res.eye_located:
             res.note = "未定位到眼部，按鸟身最锐处评分"
+        # Vision 不太确定画面里有鸟时（飞鸟、被枝条遮挡、非鸟主体），
+        # 眼部候选很容易落到翅斑、树枝上，不给「确定」。
+        if res.bird_conf < 0.15 and res.grade == "确定":
+            res.grade = "疑似"
+            res.note = (res.note + "；" if res.note else "") + "鸟识别置信度低，眼部位置需人工复核"
 
         if make_visuals:
             # 展示用的中心：优先用「最像眼睛的那个候选」，避免跑焦时圈飞到画面角落

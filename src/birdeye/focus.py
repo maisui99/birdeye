@@ -5,8 +5,8 @@
 鸟的眼睛在照片里有三个几乎恒定的特征——
   1. 它是鸟身上最暗的小块（瞳孔近乎纯黑）；
   2. 它是个近似圆形的紧凑暗斑，而喙、翅羽阴影是细长或大面积的；
-  3. 它外面套着一圈更亮的组织（眼圈、眼睑、头部羽毛），高光点也在这里。
-所以用「暗核连通域 + 面积/圆度筛选 + 亮环」把候选限制在头部，
+  3. 它外面套着一圈更亮的组织（眼圈、眼睑、头部羽毛），瞳孔里还有一枚高光点。
+所以用「暗核连通域 + 面积/圆度筛选 + 亮环 + 高光」把候选限制在头部，
 再在这些候选周围的小范围里比较锐度：眼睛是头部细节最丰富的地方，
 合焦时它的像素级高频能量明显高于周围；跑焦时整个头部一起变软。
 
@@ -101,6 +101,9 @@ def locate_eye_candidates(gray: np.ndarray, coverage: np.ndarray, top_k: int = 4
         return []
 
     bird_area = float(coverage.sum()) or 1.0
+    # 眼睛一定被头部羽毛包住，离鸟的轮廓边缘有距离；
+    # 爪子、喙尖、翅尖这些暗块则贴在轮廓上 —— 用距离变换把它们压下去。
+    dist_map = ndi.distance_transform_edt(coverage)
     out = []
     for i in range(1, n + 1):
         ys, xs = np.nonzero(lab == i)
@@ -132,7 +135,6 @@ def locate_eye_candidates(gray: np.ndarray, coverage: np.ndarray, top_k: int = 4
 
         # 眼睛的标志性特征：瞳孔内部有一枚高光点（比瞳孔亮得多）。
         # 喙、翅羽阴影是均匀的暗块，内部不会有这种亮点。
-        comp = None
         blob = np.zeros_like(opened)
         blob[ys.min() : ys.max() + 1, xs.min() : xs.max() + 1] = (
             lab[ys.min() : ys.max() + 1, xs.min() : xs.max() + 1] == i
@@ -145,16 +147,24 @@ def locate_eye_candidates(gray: np.ndarray, coverage: np.ndarray, top_k: int = 4
         score = contrast * (0.35 + fill) * (1.0 + 4.0 * min(1.0, catch))
         if frac > EYE_AREA_MAX * 3:
             score *= 0.35                  # 过大的暗块（喙、大片阴影）降权
+
+        # 距轮廓太近的暗块（爪、喙尖、翅尖）不可能是眼睛
+        edge = float(dist_map[min(h - 1, int(cy)), min(w - 1, int(cx))])
+        edge_factor = min(1.0, edge / (1.4 * rad + 1e-6))
+        if edge_factor < 0.25:
+            continue
+        score *= edge_factor
+
         out.append({"x": cx / w, "y": cy / h, "r": rad / max(h, w),
                     "score": float(score), "contrast": float(contrast),
-                    "fill": float(fill), "catch": float(catch)})
+                    "fill": float(fill), "catch": float(catch), "edge": edge})
 
     out.sort(key=lambda d: -d["score"])
     return out[:top_k]
 
 
 def eye_zone(cands: list[dict], shape: tuple[int, int]) -> np.ndarray:
-    """把候选周围的一片圆形区域并成「眼部搜索区」。"""
+    """把每个候选周围的一小圈并成「眼部搜索区」（半径按候选自身大小定）。"""
     h, w = shape
     zone = np.zeros((h, w), dtype=bool)
     yy, xx = np.ogrid[:h, :w]

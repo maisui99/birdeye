@@ -18,8 +18,10 @@ def _asset(path: str, assets: Path, prefix: str) -> str:
         return ""
     assets.mkdir(parents=True, exist_ok=True)
     dst = assets / f"{prefix}{src.name}"
-    if not dst.exists():
-        dst.write_bytes(src.read_bytes())
+    data = src.read_bytes()
+    # 同名文件已存在也要覆盖：重复扫描同一目录时，旧裁切图会与新评分对不上
+    if not dst.exists() or dst.read_bytes() != data:
+        dst.write_bytes(data)
     return f"assets/{dst.name}"
 
 

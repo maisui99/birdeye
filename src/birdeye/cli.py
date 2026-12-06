@@ -119,7 +119,7 @@ def cmd_info(ns) -> int:
 
     print(f"birdeye {__version__}")
     print(f"桥接程序：{bridge.bridge_path()}")
-    print("依赖：macOS 14+（Vision 前景实例掩码）、Python 3.9+、numpy、Pillow")
+    print("依赖：macOS 14+（Vision 前景实例掩码）、Python 3.9+、numpy、Pillow、scipy")
     return 0
 
 
