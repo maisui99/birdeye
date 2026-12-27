@@ -10,10 +10,11 @@ from pathlib import Path
 import numpy as np
 from PIL import Image
 
-from . import bridge
+from . import bridge, detector
 from .focus import (
     CANONICAL_LONG_SIDE,
     _resize_long_side,
+    candidates_from_boxes,
     combine,
     grade,
     locate_eye_candidates,
@@ -46,6 +47,7 @@ class Result:
     bird_w: float = 0.0
     bird_h: float = 0.0
     eye_located: bool = False
+    eye_source: str = ""          # model = 检测模型定位；rule = 规则兜底
     bird_conf: float = 0.0
     note: str = ""
     elapsed: float = 0.0
@@ -178,7 +180,26 @@ def analyze_image(path: Path, workdir: Path, make_visuals: bool = True,
             ) > 64
 
         gray = crop_r.astype(np.float32) @ np.array([0.299, 0.587, 0.114], np.float32)
-        cands = locate_eye_candidates(gray, cov)
+
+        # 先让检测模型在鸟体裁剪图里直接找鸟眼；模型没找到时才退回规则定位，
+        # 且尽量用模型给的「鸟头」框把规则搜索限定在头部，避免圈到翅膀/树枝。
+        det = detector.detect(Image.fromarray(crop_r))
+        cands = candidates_from_boxes(det["eyes"], gray.shape)
+        if cands:
+            res.eye_source = "model"
+        else:
+            roi = None
+            if det["heads"]:
+                ch, cw = gray.shape[:2]
+                Lc = float(max(ch, cw))
+                hd = det["heads"][0]
+                pad = 0.12 * max(hd["x1"] - hd["x0"], hd["y1"] - hd["y0"])
+                roi = ((hd["x0"] - pad) * Lc, (hd["y0"] - pad) * Lc,
+                       (hd["x1"] + pad) * Lc, (hd["y1"] + pad) * Lc)
+            cands = locate_eye_candidates(gray, cov, roi=roi)
+            res.eye_source = "rule" if cands else ""
+            if cands:
+                res.note = "检测模型未直接给出眼框，眼部位置由规则推断，建议人工复核"
         sc = score_region(crop_r, cov, cands)
         if not sc.get("ok"):
             res.note = sc.get("reason", "评分失败")
@@ -212,6 +233,16 @@ def analyze_image(path: Path, workdir: Path, make_visuals: bool = True,
         res.grade = grade(res.score)
         if not res.eye_located:
             res.note = "未定位到眼部，按鸟身最锐处评分"
+        # 规则兜底定位到的「眼睛」有一半左右是羽毛/枝条/爪，分数再高也不给「确定」。
+        elif res.eye_source == "rule" and res.grade == "确定":
+            res.grade = "疑似"
+        # 眼睛在裁剪图里太小（眼框边长 < 20px）时，窗口里大半是周围羽毛，
+        # 锐度数字不可靠 —— 最高给「疑似」。
+        if cands and res.grade == "确定":
+            eye_side = cands[0]["r"] / 0.55 * max(gray.shape[:2])
+            if eye_side < 20:
+                res.grade = "疑似"
+                res.note = (res.note + "；" if res.note else "") + "眼睛在画面里偏小，锐度判断仅供参考"
         # Vision 不太确定画面里有鸟时（飞鸟、被枝条遮挡、非鸟主体），
         # 眼部候选很容易落到翅斑、树枝上，不给「确定」。
         if res.bird_conf < 0.15 and res.grade == "确定":

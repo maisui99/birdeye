@@ -103,7 +103,7 @@ h2 {{ font-size: 16px; margin: 34px 0 12px; padding-bottom: 8px; border-bottom: 
 </style></head>
 <body>
 <h1>{html.escape(title)}</h1>
-<div class="sub">共 {total} 张 · {summary} · 左侧为整图（红圈＝判定的最锐处），右侧为该处放大</div>
+<div class="sub">共 {total} 张 · {summary} · 左侧为整图（红圈＝判定的眼睛位置），右侧为该处放大</div>
 {''.join(cards)}
 </body></html>"""
     out.write_text(doc, encoding="utf-8")

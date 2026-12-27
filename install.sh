@@ -16,9 +16,9 @@ echo "→ 使用 $PY ($($PY -V))"
 if [ ! -x ".venv/bin/python" ]; then
   "$PY" -m venv .venv
 fi
-echo "→ 安装依赖 numpy / Pillow / scipy"
+echo "→ 安装依赖 numpy / Pillow / scipy / torch / transformers"
 .venv/bin/pip install -q --disable-pip-version-check --upgrade pip >/dev/null 2>&1 || true
-.venv/bin/pip install -q --disable-pip-version-check numpy Pillow scipy
+.venv/bin/pip install -q --disable-pip-version-check numpy Pillow scipy torch torchvision transformers
 
 echo "→ 编译 macOS 原生桥接程序 (Vision + ImageIO)"
 if ! command -v swiftc >/dev/null 2>&1; then
@@ -29,11 +29,7 @@ mkdir -p bin
 swiftc -O swift/VisionBridge.swift -o bin/visionbridge
 echo "  ✓ bin/visionbridge"
 
-cat > bin/birdeye <<EOF
-#!/bin/bash
-export PYTHONPATH="$HERE/src"
-exec "$HERE/.venv/bin/python" -m birdeye "\$@"
-EOF
+# bin/birdeye 已在仓库里，按脚本自身位置解析路径，不写死本机目录
 chmod +x bin/birdeye
 
 if [ "$1" != "--no-link" ]; then

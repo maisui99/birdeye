@@ -76,14 +76,30 @@ def _resize_long_side(arr: np.ndarray, long_side: int, max_upscale: float = MAX_
 
 # ---------------------------------------------------------------- 眼部候选
 
-def locate_eye_candidates(gray: np.ndarray, coverage: np.ndarray, top_k: int = 4) -> list[dict]:
-    """在鸟身上找「暗、圆、外面更亮」的小块，返回归一化坐标候选。"""
+def locate_eye_candidates(gray: np.ndarray, coverage: np.ndarray, top_k: int = 4,
+                          roi: tuple[int, int, int, int] | None = None) -> list[dict]:
+    """在鸟身上找「暗、圆、外面更亮」的小块，返回归一化坐标候选。
+
+    roi=(x0,y0,x1,y1) 像素框：只在框内找（例如检测模型给出的鸟头框），
+    避免把翅膀、树枝上的暗斑当成眼睛。
+    """
     from scipy import ndimage as ndi
 
     if gray.max() > 1.5:          # 统一到 0~1，阈值才有意义
         gray = gray / 255.0
 
     h, w = gray.shape
+    if roi is not None:
+        rx0, ry0, rx1, ry1 = roi
+        rx0, ry0 = max(0, int(rx0)), max(0, int(ry0))
+        rx1, ry1 = min(w, int(rx1)), min(h, int(ry1))
+        if rx1 - rx0 < 6 or ry1 - ry0 < 6:
+            return []
+        cover = np.zeros_like(coverage, dtype=bool)
+        cover[ry0:ry1, rx0:rx1] = True
+        coverage = coverage & cover
+        if not coverage.any():
+            return []
     bg = ndi.uniform_filter(gray, size=max(9, int(min(h, w) * 0.05)))
     dark = (gray < bg - 0.055) & coverage
     if not dark.any():
@@ -163,6 +179,31 @@ def locate_eye_candidates(gray: np.ndarray, coverage: np.ndarray, top_k: int = 4
     return out[:top_k]
 
 
+def candidates_from_boxes(eye_boxes: list[dict], shape: tuple[int, int]) -> list[dict]:
+    """把检测模型给出的鸟眼框转成候选（与 locate_eye_candidates 同一格式）。
+
+    eye_boxes 里的坐标是相对裁剪图长边的 0~1 值。
+    """
+    if not eye_boxes:
+        return []
+    h, w = shape
+    L = float(max(h, w))
+    out = []
+    smax = max(b["conf"] for b in eye_boxes) or 1.0
+    for b in eye_boxes[:3]:
+        cx = (b["x0"] + b["x1"]) / 2 * L
+        cy = (b["y0"] + b["y1"]) / 2 * L
+        side = max(b["x1"] - b["x0"], b["y1"] - b["y0"]) * L
+        out.append({
+            "x": cx / w, "y": cy / h,
+            "r": 0.55 * side / L,
+            "score": float(b["conf"] / smax),
+            "conf": float(b["conf"]),
+            "source": "model",
+        })
+    return out
+
+
 def eye_zone(cands: list[dict], shape: tuple[int, int]) -> np.ndarray:
     """把每个候选周围的一小圈并成「眼部搜索区」（半径按候选自身大小定）。"""
     h, w = shape
@@ -173,6 +214,25 @@ def eye_zone(cands: list[dict], shape: tuple[int, int]) -> np.ndarray:
         r = max(6.0, c["r"] * max(h, w) * 1.5)
         zone |= (xx - cx) ** 2 + (yy - cy) ** 2 <= r * r
     return zone
+
+
+def eye_patch(shape: tuple[int, int], cand: dict, half_scale: float = 0.6,
+              min_half: int = 8, max_half: int = 24) -> tuple[int, int, int, int]:
+    """由眼部候选算打分小窗口 (x0,y0,x1,y1)，像素坐标。
+
+    约定 cand["r"] = 0.55 * 眼框边长 / 长边，反推边长后取 0.6*边长 为半窗
+    （窗口略大于眼框本身，又不会被周围羽毛主导）。
+    """
+    h, w = shape[:2]
+    L = float(max(h, w))
+    side_px = cand["r"] / 0.55 * L
+    half = int(max(min_half, min(max_half, round(half_scale * side_px))))
+    cx, cy = cand["x"] * w, cand["y"] * h
+    x0 = int(max(0, round(cx - half)))
+    y0 = int(max(0, round(cy - half)))
+    x1 = int(min(w, round(cx + half)))
+    y1 = int(min(h, round(cy + half)))
+    return x0, y0, x1, y1
 
 
 # ---------------------------------------------------------------- 评分
@@ -218,29 +278,32 @@ def score_region(rgb: np.ndarray, coverage: np.ndarray, eye_cands: list[dict] | 
     hf = np.array([t["hf"] for t in tiles])
     in_eye = np.array([t["in_eye"] for t in tiles])
 
-    # 在每个候选自己的小圈里取最锐块，再按「候选像不像眼睛」加权，
-    # 避免被圈里恰好更锐的喙缘、羽毛抢走。
-    best, best_val = None, -1.0
+    # 有眼部候选时：直接测「候选中心」的小窗口（窗口边长按眼框大小定）。
+    # 不在半径内挑最锐的块——那会被旁边更锐的羽毛、噪点抢走，测到的就不是眼睛。
+    peak, eye_located = None, False
     if eye_cands:
-        smax = max(c["score"] for c in eye_cands) or 1.0
-        for c in eye_cands:
-            cx, cy = c["x"] * w, c["y"] * h
-            rad = max(8.0, c["r"] * max(h, w) * 1.6)
-            for t in tiles:
-                tx, ty = t["x"] * w, t["y"] * h
-                if (tx - cx) ** 2 + (ty - cy) ** 2 <= rad * rad:
-                    val = t["hf"] * (0.55 + 0.45 * c["score"] / smax)
-                    if val > best_val:
-                        best, best_val = t, val
+        top = max(eye_cands, key=lambda c: c.get("score", 0.0))
+        px0, py0, px1, py1 = eye_patch((h, w), top)
+        if px1 - px0 >= 8 and py1 - py0 >= 8:
+            pm = tile_metrics(gray[py0:py1, px0:px1])
+            peak = {
+                "x": float((px0 + px1) / 2 / w),
+                "y": float((py0 + py1) / 2 / h),
+                "hf": float(pm["hf"]),
+                "std": float(pm["std"]),
+                "in_eye": True,
+                "patch": int(px1 - px0),
+            }
+            eye_located = True
 
-    if best is None:
+    if peak is None:
+        # 没有可用候选：退化到全鸟最锐块，并在报告里标注「未定位到眼部」
+        peak = tiles[int(np.argmax(hf))]
         if zone is not None and in_eye.any():
             idx = in_eye.nonzero()[0]
-            best = tiles[int(idx[np.argmax(hf[idx])])]
-        else:
-            best = tiles[int(np.argmax(hf))]
+            peak = tiles[int(idx[np.argmax(hf[idx])])]
+            eye_located = True
 
-    peak = best
     peak_hf = float(peak["hf"])
 
     body_excl = float(np.median(hf[hf < np.percentile(hf, 80)])) if len(hf) > 3 else float(np.median(hf))
@@ -254,7 +317,7 @@ def score_region(rgb: np.ndarray, coverage: np.ndarray, eye_cands: list[dict] | 
         "ratio_body": float(ratio_body),
         "n_tiles": len(tiles),
         "tile_px": int(ts),
-        "eye_located": bool(zone is not None and in_eye.any()),
+        "eye_located": bool(eye_located),
         "hf_max": float(hf.max()),
         "hf_median": float(np.median(hf)),
         "tiles": tiles,
@@ -271,17 +334,20 @@ def grade(score: float) -> str:
 
 def combine(peak_hf: float, ratio_body: float, global_ratio: float,
             eye_located: bool = True) -> float:
-    """合成 0-100 分。
+    """合成 0-100 分（口径：眼框中心小窗的 hf）。
 
-    绝对锐度是主项（乘性），另外两项只做修正：
-      s_abs  眼部高频能量 / 0.45（0.45 是清晰眼睛在工作尺度下的典型值）
-      s_rel  眼睛比鸟身锐多少（浅景深时明显，全画面一起虚化时接近 1）
-      s_glo  鸟是否落在整个画面的对焦平面上
+    在工作尺度（鸟身长边 640）下，眼框中心窗口的 hf：
+      清晰的眼睛约 0.18~0.66，稍软 0.13~0.18，明显跑焦 <0.13。
+    所以：
+      s_abs = (peak_hf / 0.33) ** 0.85   → 0.18 约 60 分，0.33 及以上约 100 分
+      眼睛比鸟身明显虚（ratio_body < 1，焦在别处）时打折；
+      全图还有明显更锐的地方（global_ratio < 1）时轻微打折。
     """
-    s_abs = min(1.0, max(0.0, peak_hf / 0.45))
-    s_rel = min(1.0, max(0.0, (ratio_body - 1.0) / 6.0))
-    s_glo = min(1.0, max(0.0, global_ratio))
-    s = 100 * (s_abs ** 0.9) * (0.65 + 0.35 * s_rel) * (0.75 + 0.25 * s_glo)
+    s_abs = min(1.0, max(0.0, peak_hf / 0.33))
+    s = 100.0 * (s_abs ** 0.85)
+    if ratio_body < 1.0:
+        s *= max(0.55, 0.6 + 0.4 * ratio_body)
+    s *= 0.88 + 0.12 * min(1.0, max(0.0, global_ratio))
     if not eye_located:
         s *= 0.9
     return float(min(100.0, max(0.0, s)))

@@ -115,11 +115,14 @@ def _progress(i: int, total: int, r: Result) -> None:
 
 
 def cmd_info(ns) -> int:
-    from . import bridge
+    from . import bridge, detector
 
     print(f"birdeye {__version__}")
     print(f"桥接程序：{bridge.bridge_path()}")
-    print("依赖：macOS 14+（Vision 前景实例掩码）、Python 3.9+、numpy、Pillow、scipy")
+    print("依赖：macOS 14+（Vision 前景实例掩码）、Python 3.9+、numpy、Pillow、scipy、torch、transformers")
+    ok = "已安装" if detector.available() else "未安装（退回纯规则定位）"
+    print(f"眼部定位模型：{detector.MODEL_ID} · {ok}")
+    print("  首次运行会自动从 HuggingFace 下载并缓存（约 1.3GB），之后离线可用")
     return 0
 
 
