@@ -1,4 +1,4 @@
-"""HTML / CSV 报告。"""
+"""HTML / CSV report."""
 
 from __future__ import annotations
 
@@ -6,11 +6,11 @@ import csv
 import html
 from pathlib import Path
 
-GRADE_ORDER = {"确定": 0, "疑似": 1, "跑焦": 2, "未检测到鸟": 3}
+GRADE_ORDER = {"Sharp": 0, "Check": 1, "Blurry": 2, "No bird": 3}
 
 
 def _asset(path: str, assets: Path, prefix: str) -> str:
-    """把缩略图复制到报告目录，用相对路径引用（避免 base64 把报告撑到几十 MB）。"""
+    """Copy a thumbnail into the report folder and return a relative path (avoids a multi-MB base64 report)."""
     if not path:
         return ""
     src = Path(path)
@@ -19,7 +19,7 @@ def _asset(path: str, assets: Path, prefix: str) -> str:
     assets.mkdir(parents=True, exist_ok=True)
     dst = assets / f"{prefix}{src.name}"
     data = src.read_bytes()
-    # 同名文件已存在也要覆盖：重复扫描同一目录时，旧裁切图会与新评分对不上
+    # Overwrite even if a file with the same name exists: on rescans old crops would not match new scores
     if not dst.exists() or dst.read_bytes() != data:
         dst.write_bytes(data)
     return f"assets/{dst.name}"
@@ -38,7 +38,7 @@ def write_csv(rows: list[dict], out: Path) -> None:
             w.writerow(r)
 
 
-def write_html(results, out: Path, title: str = "鸟眼合焦报告") -> None:
+def write_html(results, out: Path, title: str = "Bird-eye focus report") -> None:
     out.parent.mkdir(parents=True, exist_ok=True)
     groups: dict[str, list] = {}
     for r in results:
@@ -48,11 +48,11 @@ def write_html(results, out: Path, title: str = "鸟眼合焦报告") -> None:
     total = len(results)
     assets = out.parent / "assets"
     cards = []
-    for g in ["确定", "疑似", "跑焦", "未检测到鸟"]:
+    for g in ["Sharp", "Check", "Blurry", "No bird"]:
         items = sorted(groups.get(g, []), key=lambda r: -r.score)
         if not items:
             continue
-        cards.append(f'<h2>{g} <span class="cnt">{len(items)} 张</span></h2>')
+        cards.append(f'<h2>{g} <span class="cnt">{len(items)} photos</span></h2>')
         cards.append('<div class="grid">')
         for r in items:
             note = f'<div class="note">{html.escape(r.note or r.error)}</div>' if (r.note or r.error) else ""
@@ -65,14 +65,14 @@ def write_html(results, out: Path, title: str = "鸟眼合焦报告") -> None:
   <div class="meta">
     <div class="name" title="{html.escape(r.path)}">{html.escape(r.name)}</div>
     <div class="row"><span class="score">{r.score:.0f}</span><span class="bar"><i style="width:{r.score:.0f}%"></i></span></div>
-    <div class="kv">眼锐度 {r.peak_hf:.4f} · 眼/身 {r.ratio_body:.2f}× · 画面 {r.global_ratio:.2f}</div>
+    <div class="kv">Eye sharpness {r.peak_hf:.4f} · Eye/body {r.ratio_body:.2f}× · Frame {r.global_ratio:.2f}</div>
     {note}
   </div>
 </div>"""
             )
         cards.append("</div>")
 
-    summary = " · ".join(f"{g} {counts.get(g, 0)}" for g in ["确定", "疑似", "跑焦"] if counts.get(g))
+    summary = " · ".join(f"{g} {counts.get(g, 0)}" for g in ["Sharp", "Check", "Blurry"] if counts.get(g))
     doc = f"""<!doctype html>
 <html lang="zh-CN"><head><meta charset="utf-8">
 <title>{html.escape(title)}</title>
@@ -103,7 +103,7 @@ h2 {{ font-size: 16px; margin: 34px 0 12px; padding-bottom: 8px; border-bottom: 
 </style></head>
 <body>
 <h1>{html.escape(title)}</h1>
-<div class="sub">共 {total} 张 · {summary} · 左侧为整图（红圈＝判定的眼睛位置），右侧为该处放大</div>
+<div class="sub">{total} photos · {summary} · Left: whole frame (red circle = detected eye position); right: zoomed eye crop</div>
 {''.join(cards)}
 </body></html>"""
     out.write_text(doc, encoding="utf-8")

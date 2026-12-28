@@ -1,8 +1,9 @@
-"""birdeye —— 鸟眼合焦自动识别（macOS 本地离线）。
+"""birdeye -- automatic bird-eye focus culling (local, offline, macOS).
 
-对文件夹内的 RAW / JPG 逐张分析：找出鸟、定位最锐利区域（通常是眼睛）、
-给出 0-100 的合焦评分与「确定 / 疑似 / 跑焦」三档结论，
-并可输出 HTML 报告、CSV 清单与 XMP 评级标签（不改动原文件）。
+Analyses RAW / JPG photos in a folder one by one: finds the bird, locates the
+eye, assigns a 0-100 focus score and one of three grades (Sharp / Check / Blurry),
+and can produce an HTML report, a CSV manifest and XMP rating sidecars
+(original files are never modified).
 """
 
 __version__ = "1.0.0"

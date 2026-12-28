@@ -3,19 +3,19 @@
 __pycache__/
 *.py[cod]
 
-# 运行产物
+# Runtime output
 .birdeye-cache/
 birdeye-report/
 assets/
 report.html
 report.csv
 
-# 示例报告里的图片来自网络，不随仓库分发
-示例报告/
+# Legacy reports folder
+example-report/
 
 # macOS
 .DS_Store
 
-# 示例报告（docs/sample-report）随仓库分发，不受上面的 report/assets 规则影响
+# Sample report (docs/sample-report) ships with the repo; exempt from the report/assets rules above
 !docs/sample-report/report.html
 !docs/sample-report/report.csv

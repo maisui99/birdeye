@@ -1,5 +1,5 @@
 #!/bin/bash
-# 按脚本自身位置解析，换机器、换目录都能直接运行
+# Resolve paths relative to this script so it runs from any machine or folder
 HERE="$(cd "$(dirname "$0")/.." && pwd)"
 export PYTHONPATH="$HERE/src"
 exec "$HERE/.venv/bin/python" -m birdeye "$@"

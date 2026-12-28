@@ -1,24 +1,24 @@
 ﻿name,grade,score,peak_hf,ratio_body,global_ratio,eye_located,eye_source,bird_conf,note
-DSC01906.jpg,确定,100.0,0.57651,5.001,1.0,True,model,0.602,
-DSC07686.jpg,确定,100.0,0.41449,4.243,1.0,True,model,0.753,
-DSC00793.jpg,确定,97.5,0.45908,7.598,0.794,True,model,0.479,
-DSC06660.jpg,确定,95.2,0.60071,2.061,0.596,True,model,0.438,
-DSC05344.jpg,确定,93.0,0.30407,3.961,0.977,True,model,0.193,
-DSC03398.jpg,确定,87.0,0.29724,2.83,0.591,True,model,0.31,
-DSC00529.jpg,确定,77.9,0.27006,2.414,0.362,True,model,0.166,
-DSC04719.jpg,确定,70.0,0.23646,1.795,0.415,True,model,0.255,
-DSC00984.jpg,确定,67.5,0.21721,1.736,0.691,True,model,0.731,
-DSC05175.jpg,确定,60.1,0.19899,1.001,0.36,True,model,0.515,
-DSC01433.jpg,疑似,100.0,0.36758,3.14,1.0,True,model,0.121,鸟识别置信度低，眼部位置需人工复核
-DSC00467.jpg,疑似,100.0,0.37201,3.149,1.0,True,model,0.177,眼睛在画面里偏小，锐度判断仅供参考
-DSC01484.jpg,疑似,100.0,0.71265,6.264,1.0,True,rule,0.173,检测模型未直接给出眼框，眼部位置由规则推断，建议人工复核
-DSC01656.jpg,疑似,82.7,0.31423,2.666,0.652,False,,0.057,未定位到眼部，按鸟身最锐处评分；鸟识别置信度低，眼部位置需人工复核
-DSC06468.jpg,疑似,59.8,0.19616,1.631,0.416,True,model,0.312,
-DSC05224.jpg,疑似,53.7,0.165,1.719,0.735,True,model,0.633,
-DSC06710.jpg,疑似,47.8,0.15633,1.644,0.185,True,model,0.265,
-DSC01821.jpg,疑似,37.0,0.11221,1.04,0.373,True,model,0.083,
-DSC04626.jpg,跑焦,22.9,0.06852,0.944,0.084,True,model,0.003,画面里可能没有鸟（请人工确认）
-DSC09860.jpg,跑焦,21.7,0.07153,0.679,0.285,True,model,0.116,
-DSC00957.jpg,跑焦,15.6,0.03857,1.486,0.716,True,rule,0.0,画面里可能没有鸟（请人工确认）
-DSC04553.jpg,跑焦,13.4,0.04466,0.532,0.184,True,model,0.005,画面里可能没有鸟（请人工确认）
-DSC02886.jpg,跑焦,9.7,0.02448,1.206,0.052,True,rule,0.0,画面里可能没有鸟（请人工确认）
+DSC01906.jpg,Sharp,100.0,0.57651,5.001,1.0,True,model,0.602,
+DSC07686.jpg,Sharp,100.0,0.41449,4.243,1.0,True,model,0.753,
+DSC00793.jpg,Sharp,97.5,0.45908,7.598,0.794,True,model,0.479,
+DSC06660.jpg,Sharp,95.2,0.60071,2.061,0.596,True,model,0.438,
+DSC05344.jpg,Sharp,93.0,0.30407,3.961,0.977,True,model,0.193,
+DSC03398.jpg,Sharp,87.0,0.29724,2.83,0.591,True,model,0.31,
+DSC00529.jpg,Sharp,77.9,0.27006,2.414,0.362,True,model,0.166,
+DSC04719.jpg,Sharp,70.0,0.23646,1.795,0.415,True,model,0.255,
+DSC00984.jpg,Sharp,67.5,0.21721,1.736,0.691,True,model,0.731,
+DSC05175.jpg,Sharp,60.1,0.19899,1.001,0.36,True,model,0.515,
+DSC01433.jpg,Check,100.0,0.36758,3.14,1.0,True,model,0.121,Low bird-detection confidence; eye position needs manual check
+DSC00467.jpg,Check,100.0,0.37201,3.149,1.0,True,model,0.177,Eye is small in frame; sharpness estimate is for reference only
+DSC01484.jpg,Check,100.0,0.71265,6.264,1.0,True,rule,0.173,"No eye box from the detector; eye position inferred by rules, please verify"
+DSC01656.jpg,Check,82.7,0.31423,2.666,0.652,False,,0.057,Eye not located; scored at the sharpest spot on the body; Low bird-detection confidence; eye position needs manual check
+DSC06468.jpg,Check,59.8,0.19616,1.631,0.416,True,model,0.312,
+DSC05224.jpg,Check,53.7,0.165,1.719,0.735,True,model,0.633,
+DSC06710.jpg,Check,47.8,0.15633,1.644,0.185,True,model,0.265,
+DSC01821.jpg,Check,37.0,0.11221,1.04,0.373,True,model,0.083,
+DSC04626.jpg,Blurry,22.9,0.06852,0.944,0.084,True,model,0.003,Possible no bird in frame (please verify)
+DSC09860.jpg,Blurry,21.7,0.07153,0.679,0.285,True,model,0.116,
+DSC00957.jpg,Blurry,15.6,0.03857,1.486,0.716,True,rule,0.0,Possible no bird in frame (please verify)
+DSC04553.jpg,Blurry,13.4,0.04466,0.532,0.184,True,model,0.005,Possible no bird in frame (please verify)
+DSC02886.jpg,Blurry,9.7,0.02448,1.206,0.052,True,rule,0.0,Possible no bird in frame (please verify)

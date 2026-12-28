@@ -1,4 +1,4 @@
-"""单张照片的分析流程。"""
+"""Per-image analysis pipeline."""
 
 from __future__ import annotations
 
@@ -35,7 +35,7 @@ SUPPORTED = RAW_EXT | JPG_EXT
 class Result:
     path: str
     name: str
-    grade: str = "未检测到鸟"
+    grade: str = "No bird"
     score: float = 0.0
     peak_hf: float = 0.0
     ratio_body: float = 0.0
@@ -47,7 +47,7 @@ class Result:
     bird_w: float = 0.0
     bird_h: float = 0.0
     eye_located: bool = False
-    eye_source: str = ""          # model = 检测模型定位；rule = 规则兜底
+    eye_source: str = ""          # model = located by detector; rule = heuristic fallback
     bird_conf: float = 0.0
     note: str = ""
     elapsed: float = 0.0
@@ -87,7 +87,7 @@ def _label_components(mask: np.ndarray):
 
 
 def _select_bird(mask512: np.ndarray, saliency: list[dict]):
-    """从前景掩码里挑出「鸟」那一个连通域（显著性框通常落在鸟头/鸟身上）。"""
+    """Pick the "bird" connected component from the foreground mask (the saliency box usually lands on the bird's head/body)."""
     h, w = mask512.shape
     small = np.array(
         Image.fromarray(mask512.astype(np.uint8) * 255).resize((96, 96), Image.BOX)
@@ -138,8 +138,8 @@ def analyze_image(path: Path, workdir: Path, make_visuals: bool = True,
     try:
         info = bridge.analyze(path, workdir)
         mask_file = Path(info["_mask_path"])
-        if not mask_file.exists():          # Vision 没找到任何前景
-            res.note = "未检测到鸟"
+        if not mask_file.exists():          # Vision found no foreground at all
+            res.note = "No bird detected"
             res.elapsed = round(time.time() - t0, 3)
             return res
         proxy_file = Path(info["_proxy_path"])
@@ -149,7 +149,7 @@ def analyze_image(path: Path, workdir: Path, make_visuals: bool = True,
 
         bird_mask, box = _select_bird(mask512, info.get("saliency", []))
         if not bird_mask.any():
-            res.note = "未检测到鸟"
+            res.note = "No bird detected"
             res.elapsed = round(time.time() - t0, 3)
             return res
 
@@ -167,7 +167,7 @@ def analyze_image(path: Path, workdir: Path, make_visuals: bool = True,
         crop = np.asarray(proxy)[y0:y1, x0:x1]
         cov = cov_full[y0:y1, x0:x1]
         if crop.size == 0 or crop.shape[0] < 12 or crop.shape[1] < 12:
-            res.note = "鸟区域过小"
+            res.note = "Bird region too small"
             res.elapsed = round(time.time() - t0, 3)
             return res
 
@@ -181,8 +181,9 @@ def analyze_image(path: Path, workdir: Path, make_visuals: bool = True,
 
         gray = crop_r.astype(np.float32) @ np.array([0.299, 0.587, 0.114], np.float32)
 
-        # 先让检测模型在鸟体裁剪图里直接找鸟眼；模型没找到时才退回规则定位，
-        # 且尽量用模型给的「鸟头」框把规则搜索限定在头部，避免圈到翅膀/树枝。
+        # First let the detector find the bird eye directly on the bird crop.
+        # Only if it finds no eye do we fall back to the rule-based locator,
+        # restricted to the detector's "bird head" box when available.
         det = detector.detect(Image.fromarray(crop_r))
         cands = candidates_from_boxes(det["eyes"], gray.shape)
         if cands:
@@ -199,10 +200,10 @@ def analyze_image(path: Path, workdir: Path, make_visuals: bool = True,
             cands = locate_eye_candidates(gray, cov, roi=roi)
             res.eye_source = "rule" if cands else ""
             if cands:
-                res.note = "检测模型未直接给出眼框，眼部位置由规则推断，建议人工复核"
+                res.note = "No eye box from the detector; eye position inferred by rules, please verify"
         sc = score_region(crop_r, cov, cands)
         if not sc.get("ok"):
-            res.note = sc.get("reason", "评分失败")
+            res.note = sc.get("reason", "scoring failed")
             res.elapsed = round(time.time() - t0, 3)
             return res
 
@@ -210,13 +211,13 @@ def analyze_image(path: Path, workdir: Path, make_visuals: bool = True,
         res.eye_located = bool(sc["eye_located"])
         res.bird_conf = round(float(info.get("bird_conf", 0.0)), 3)
         if res.bird_conf < 0.03:
-            res.note = "画面里可能没有鸟（请人工确认）"
+            res.note = "Possible no bird in frame (please verify)"
         res.peak_hf = round(sc["peak_hf"], 5)
         res.ratio_body = round(sc["ratio_body"], 3)
         res.peak_x = round((x0 + peak["x"] * (x1 - x0)) / W, 5)
         res.peak_y = round((y0 + peak["y"] * (y1 - y0)) / H, 5)
 
-        # 全局对比：鸟身最锐处 vs 全图最锐处
+        # Global comparison: sharpest spot on the bird vs. sharpest spot in the whole frame
         gray_all = np.asarray(proxy.convert("L"), dtype=np.float32)
         step = 48
         gmax = 0.0
@@ -232,25 +233,28 @@ def analyze_image(path: Path, workdir: Path, make_visuals: bool = True,
                                   sc["eye_located"]), 1)
         res.grade = grade(res.score)
         if not res.eye_located:
-            res.note = "未定位到眼部，按鸟身最锐处评分"
-        # 规则兜底定位到的「眼睛」有一半左右是羽毛/枝条/爪，分数再高也不给「确定」。
-        elif res.eye_source == "rule" and res.grade == "确定":
-            res.grade = "疑似"
-        # 眼睛在裁剪图里太小（眼框边长 < 20px）时，窗口里大半是周围羽毛，
-        # 锐度数字不可靠 —— 最高给「疑似」。
-        if cands and res.grade == "确定":
+            res.note = "Eye not located; scored at the sharpest spot on the body"
+        # Rule-based fallback lands on feathers/twigs/claws about half the time,
+        # so never grant "Sharp" regardless of score.
+        elif res.eye_source == "rule" and res.grade == "Sharp":
+            res.grade = "Check"
+        # If the eye is tiny in the crop (eye-box side < 20px) the window is
+        # mostly surrounding feathers and the sharpness number is unreliable --
+        # cap at "Check".
+        if cands and res.grade == "Sharp":
             eye_side = cands[0]["r"] / 0.55 * max(gray.shape[:2])
             if eye_side < 20:
-                res.grade = "疑似"
-                res.note = (res.note + "；" if res.note else "") + "眼睛在画面里偏小，锐度判断仅供参考"
-        # Vision 不太确定画面里有鸟时（飞鸟、被枝条遮挡、非鸟主体），
-        # 眼部候选很容易落到翅斑、树枝上，不给「确定」。
-        if res.bird_conf < 0.15 and res.grade == "确定":
-            res.grade = "疑似"
-            res.note = (res.note + "；" if res.note else "") + "鸟识别置信度低，眼部位置需人工复核"
+                res.grade = "Check"
+                res.note = (res.note + "; " if res.note else "") + "Eye is small in frame; sharpness estimate is for reference only"
+        # When Vision is unsure there is a bird in frame (flying birds, occluded
+        # by branches, non-bird subjects) the eye candidate easily lands on a
+        # wing patch or a twig -- do not grant "Sharp".
+        if res.bird_conf < 0.15 and res.grade == "Sharp":
+            res.grade = "Check"
+            res.note = (res.note + "; " if res.note else "") + "Low bird-detection confidence; eye position needs manual check"
 
         if make_visuals:
-            # 展示用的中心：优先用「最像眼睛的那个候选」，避免跑焦时圈飞到画面角落
+            # Display centre: prefer the top eye candidate so the marker does not fly to a corner on blurry shots
             vis = dict(peak)
             if cands:
                 top = cands[0]
@@ -290,7 +294,7 @@ def _save_thumb(proxy_file: Path, workdir: Path, stem: str, peak: dict, box, W, 
     d = ImageDraw.Draw(img)
     cx = x0 + peak["x"] * (x1 - x0)
     cy = y0 + peak["y"] * (y1 - y0)
-    if not (x0 <= cx <= x1 and y0 <= cy <= y1):   # 候选跑到鸟外面了，就别画圈误导人
+    if not (x0 <= cx <= x1 and y0 <= cy <= y1):   # candidate outside the bird: skip drawing the circle
         out = workdir / f"thumb_{stem[:32]}.jpg"
         img.thumbnail((520, 520), Image.LANCZOS)
         img.save(out, quality=88)

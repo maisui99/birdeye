@@ -1,6 +1,6 @@
 #!/bin/bash
-# birdeye 安装脚本（macOS）
-# 用法：bash install.sh [--no-link]
+# birdeye installer (macOS)
+# Usage: bash install.sh [--no-link]
 set -e
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
@@ -10,37 +10,37 @@ PY=""
 for c in python3.13 python3.12 python3.11 python3; do
   if command -v "$c" >/dev/null 2>&1; then PY="$c"; break; fi
 done
-[ -z "$PY" ] && { echo "找不到 python3，请先安装（推荐 Homebrew: brew install python@3.13）"; exit 1; }
+[ -z "$PY" ] && { echo "python3 not found. Please install it first (recommended: brew install python@3.13)"; exit 1; }
 
-echo "→ 使用 $PY ($($PY -V))"
+echo "-> using $PY ($($PY -V))"
 if [ ! -x ".venv/bin/python" ]; then
   "$PY" -m venv .venv
 fi
-echo "→ 安装依赖 numpy / Pillow / scipy / torch / transformers"
+echo "-> installing dependencies: numpy / Pillow / scipy / torch / transformers"
 .venv/bin/pip install -q --disable-pip-version-check --upgrade pip >/dev/null 2>&1 || true
 .venv/bin/pip install -q --disable-pip-version-check numpy Pillow scipy torch torchvision transformers
 
-echo "→ 编译 macOS 原生桥接程序 (Vision + ImageIO)"
+echo "-> compiling macOS native bridge (Vision + ImageIO)"
 if ! command -v swiftc >/dev/null 2>&1; then
-  echo "找不到 swiftc。请安装 Xcode 或 Command Line Tools：xcode-select --install"
+  echo "swiftc not found. Install Xcode or Command Line Tools: xcode-select --install"
   exit 1
 fi
 mkdir -p bin
 swiftc -O swift/VisionBridge.swift -o bin/visionbridge
 echo "  ✓ bin/visionbridge"
 
-# bin/birdeye 已在仓库里，按脚本自身位置解析路径，不写死本机目录
+# bin/birdeye is already in the repo; it resolves paths relative to itself, no hard-coded local paths
 chmod +x bin/birdeye
 
 if [ "$1" != "--no-link" ]; then
   TARGET=/usr/local/bin/birdeye
   if mkdir -p /usr/local/bin 2>/dev/null && ln -sf "$HERE/bin/birdeye" "$TARGET" 2>/dev/null; then
-    echo "  ✓ 已链接到 $TARGET（现在可以直接敲 birdeye）"
+    echo "  OK: linked to $TARGET (you can now run birdeye directly)"
   else
-    echo "  ! 无法写入 /usr/local/bin，可手动把 $HERE/bin/birdeye 加入 PATH"
+    echo "  ! cannot write to /usr/local/bin; add $HERE/bin/birdeye to PATH manually"
   fi
 fi
 
 echo
-echo "安装完成。试运行："
-echo "  birdeye scan ~/Pictures/鸟类 -r -o ~/鸟类筛选 --write-xmp"
+echo "Installation complete. Try:"
+echo "  birdeye scan ~/Pictures/birds -r -o ~/birds-culling --write-xmp"

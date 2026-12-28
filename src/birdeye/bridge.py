@@ -1,4 +1,4 @@
-"""与 macOS 原生桥接程序 (bin/visionbridge) 的通信。"""
+"""Communication with the macOS native bridge binary (bin/visionbridge)."""
 
 from __future__ import annotations
 
@@ -21,8 +21,8 @@ def bridge_path() -> Path:
     if alt:
         return Path(alt)
     raise RuntimeError(
-        "找不到 visionbridge。请先运行 install.sh（会用 swiftc 编译），"
-        "或设置环境变量 BIRDEYE_BRIDGE 指向可执行文件。"
+        "Cannot find visionbridge. Run install.sh first (it compiles it with swiftc), "
+        "or set BIRDEYE_BRIDGE to the executable path."
     )
 
 
@@ -36,7 +36,7 @@ def _run(args: list[str]) -> subprocess.CompletedProcess:
 
 
 def analyze(image: Path, workdir: Path, max_px: int = 2048) -> dict:
-    """生成代理图 + 掩码，返回归一化坐标信息（左上角原点）。"""
+    """Generate proxy + mask and return normalised coordinates (top-left origin)."""
     workdir.mkdir(parents=True, exist_ok=True)
     stem = image.stem[:40] or "img"
     json_path = workdir / f"{stem}.json"
@@ -47,7 +47,7 @@ def analyze(image: Path, workdir: Path, max_px: int = 2048) -> dict:
         "analyze", str(image), str(json_path), str(mask_path), str(proxy_path), str(max_px)
     ])
     if proc.returncode != 0:
-        raise RuntimeError(proc.stderr.strip() or f"visionbridge 退出码 {proc.returncode}")
+        raise RuntimeError(proc.stderr.strip() or f"visionbridge exited with code {proc.returncode}")
 
     info = json.loads(json_path.read_text())
     info["_mask_path"] = str(mask_path)
@@ -59,7 +59,7 @@ def crop(image: Path, rect: tuple[float, float, float, float], out: Path, max_px
     x, y, w, h = rect
     proc = _run(["crop", str(image), str(out), f"{x:.6f}", f"{y:.6f}", f"{w:.6f}", f"{h:.6f}", str(max_px)])
     if proc.returncode != 0:
-        raise RuntimeError(proc.stderr.strip() or "visionbridge crop 失败")
+        raise RuntimeError(proc.stderr.strip() or "visionbridge crop failed")
     try:
         return json.loads(proc.stdout)
     except json.JSONDecodeError:

@@ -1,18 +1,18 @@
-"""XMP sidecar 写入（不改动原图）。
+"""Write XMP sidecars (the original image is never modified).
 
-Lightroom / Capture One / 访达 都能读到这些字段：
-  xmp:Rating  星级（5 / 3 / 1）
-  xmp:Label   颜色标签（Green / Yellow / Red）
-  dc:subject  关键词
+Lightroom / Capture One / Finder can read these fields:
+  xmp:Rating  star rating (5 / 3 / 1)
+  xmp:Label   colour label (Green / Yellow / Red)
+  dc:subject  keywords
 """
 
 from __future__ import annotations
 
 from pathlib import Path
 
-LABEL = {"确定": "Green", "疑似": "Yellow", "跑焦": "Red"}
-RATING = {"确定": 5, "疑似": 3, "跑焦": 1}
-KEYWORD = {"确定": "鸟眼合焦", "疑似": "鸟眼疑似", "跑焦": "鸟眼跑焦"}
+LABEL = {"Sharp": "Green", "Check": "Yellow", "Blurry": "Red"}
+RATING = {"Sharp": 5, "Check": 3, "Blurry": 1}
+KEYWORD = {"Sharp": "bird eye in focus", "Check": "bird eye check", "Blurry": "bird eye out of focus"}
 
 
 def build_xmp(grade: str, score: float) -> str:
@@ -20,7 +20,7 @@ def build_xmp(grade: str, score: float) -> str:
     label = LABEL.get(grade)
     kw = KEYWORD.get(grade)
     subjects = "".join(
-        f"<rdf:li>{k}</rdf:li>" for k in ([kw, "birdeye 自动判定"] if kw else ["birdeye 自动判定"])
+        f"<rdf:li>{k}</rdf:li>" for k in ([kw, "birdeye auto"] if kw else ["birdeye auto"])
     )
     label_attr = f'\n   xmp:Label="{label}"' if label else ""
     return f"""<x:xmpmeta xmlns:x="adobe:ns:meta/" x:xmptk="birdeye 1.0">
@@ -41,7 +41,7 @@ def build_xmp(grade: str, score: float) -> str:
 
 
 def sidecar_path(image: Path) -> Path:
-    """RAW 用同名 .xmp；JPG 的 XMP 可直接内嵌，但为了不改动原图同样写 sidecar。"""
+    """RAW uses a same-name .xmp; JPG XMP could be embedded, but we write a sidecar to keep the original untouched."""
     return image.with_suffix(image.suffix + ".xmp")
 
 

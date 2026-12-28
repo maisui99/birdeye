@@ -1,8 +1,8 @@
-// VisionBridge —— birdeye 的 macOS 原生解码 / 检测桥接程序
-// 职责：
-//   analyze 生成低分辨率代理图 + 前景实例掩码 + 显著性框 + 动物姿态 + 图像分类
-//   crop    从原图（含 RAW）按归一化坐标裁出全分辨率块
-// 坐标一律输出为「左上角原点、0~1 归一化」。
+// VisionBridge -- macOS native decode / detection bridge for birdeye
+// Responsibilities:
+//   analyze builds a low-res proxy + foreground instance mask + saliency boxes + animal pose + image classification
+//   crop    crops a full-resolution region from the original (RAW included) by normalised coordinates
+// Coordinates are always top-left origin, normalised 0..1.
 
 import Foundation
 import Vision
@@ -16,7 +16,7 @@ func fail(_ msg: String) -> Never {
 
 func openSource(_ path: String) -> CGImageSource {
     let url = URL(fileURLWithPath: path) as CFURL
-    guard let src = CGImageSourceCreateWithURL(url, nil) else { fail("ERR_OPEN 无法打开: \(path)") }
+    guard let src = CGImageSourceCreateWithURL(url, nil) else { fail("ERR_OPEN cannot open: \(path)") }
     return src
 }
 
@@ -25,10 +25,10 @@ func writeJSON(_ obj: Any, _ path: String) {
     try? data.write(to: URL(fileURLWithPath: path))
 }
 
-// 代理图：只用于检测和初筛，长边不超过 maxPx
+// Proxy image: only used for detection and quick review; long side capped at maxPx
 func writeProxy(_ src: CGImageSource, to path: String, maxPx: Int) -> [String: Any] {
-    // 先用内嵌预览（RAW 里通常自带一张全尺寸 JPEG，解码快得多），
-    // 预览太小或不存在时才回退到完整解码 RAW。
+    // Prefer the embedded preview first (RAW files usually embed a full-size JPEG that decodes much faster);
+    // fall back to decoding the RAW fully only if the preview is too small or missing.
     let lazy: [CFString: Any] = [
         kCGImageSourceCreateThumbnailFromImageAlways: false,
         kCGImageSourceCreateThumbnailWithTransform: true,
@@ -44,13 +44,13 @@ func writeProxy(_ src: CGImageSource, to path: String, maxPx: Int) -> [String: A
         ]
         thumb = CGImageSourceCreateThumbnailAtIndex(src, 0, full as CFDictionary)
     }
-    guard let image = thumb else { fail("ERR_PROXY 无法生成代理图") }
+    guard let image = thumb else { fail("ERR_PROXY cannot build proxy image") }
     let w = image.width, h = image.height
     let uti = "public.jpeg" as CFString
     guard let dest = CGImageDestinationCreateWithURL(URL(fileURLWithPath: path) as CFURL, uti, 1, nil) else {
         fail("ERR_PROXY_DEST")
     }
-    // 大图走 JPEG 压缩，读写都更快
+    // Large images go through JPEG compression: faster to read and write
     let jpegOpts: [CFString: Any] = [kCGImageDestinationLossyCompressionQuality: 0.92]
     CGImageDestinationAddImage(dest, image, jpegOpts as CFDictionary)
     CGImageDestinationFinalize(dest)
@@ -86,7 +86,7 @@ func runAnalyze() {
     }
     if !proxyPath.isEmpty { info.merge(writeProxy(src, to: proxyPath, maxPx: maxPx)) { a, _ in a } }
 
-    // 检测用代理图（与 proxyPath 复用，避免二次解码）
+    // Proxy for detection (reuse proxyPath to avoid decoding twice)
     guard let detSrc = CGImageSourceCreateWithURL(URL(fileURLWithPath: proxyPath.isEmpty ? imgPath : proxyPath) as CFURL, nil),
           let detImg = CGImageSourceCreateImageAtIndex(detSrc, 0, nil) else { fail("ERR_DECODE") }
     let handler = VNImageRequestHandler(cgImage: detImg, options: [:])
@@ -109,7 +109,7 @@ func runAnalyze() {
     }
     info["saliency"] = saliency
 
-    // 整图分类：用来判断「画面里到底有没有鸟」
+    // Whole-image classification: tells whether there is a bird in the frame at all
     var birdConf = 0.0
     var topLabel = ""
     let clsReq = VNClassifyImageRequest()
@@ -158,7 +158,7 @@ func runCrop() {
 
     guard let cropped = img.cropping(to: rect) else { fail("ERR_CROP") }
 
-    // 长边超过 maxPx 才降采样
+    // Downsample only when the long side exceeds maxPx
     var final = cropped
     let longSide = max(cropped.width, cropped.height)
     if longSide > maxPx {
@@ -183,9 +183,9 @@ func runCrop() {
 }
 
 let args = CommandLine.arguments
-guard args.count >= 2 else { fail("用法: visionbridge analyze <img> <json> <maskbin> [proxyjpg] [maxPx]\n       visionbridge crop <img> <out.png> <x> <y> <w> <h> [maxPx]") }
+guard args.count >= 2 else { fail("usage: visionbridge analyze <img> <json> <maskbin> [proxyjpg] [maxPx]\n       visionbridge crop <img> <out.png> <x> <y> <w> <h> [maxPx]") }
 switch args[1] {
 case "analyze": runAnalyze()
 case "crop": runCrop()
-default: fail("未知子命令: \(args[1])")
+default: fail("unknown subcommand: \(args[1])")
 }
