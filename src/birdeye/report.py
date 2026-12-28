@@ -65,7 +65,7 @@ def write_html(results, out: Path, title: str = "Bird-eye focus report") -> None
   <div class="meta">
     <div class="name" title="{html.escape(r.path)}">{html.escape(r.name)}</div>
     <div class="row"><span class="score">{r.score:.0f}</span><span class="bar"><i style="width:{r.score:.0f}%"></i></span></div>
-    <div class="kv">Eye sharpness {r.peak_hf:.4f} · Eye/body {r.ratio_body:.2f}× · Frame {r.global_ratio:.2f}</div>
+    <div class="kv">Eye sharpness {r.peak_hf:.4f} · Eye/body {r.ratio_body:.2f}× · Frame {r.global_ratio:.2f} · Source {html.escape(r.eye_source or "none")}</div>
     {note}
   </div>
 </div>"""
@@ -103,7 +103,7 @@ h2 {{ font-size: 16px; margin: 34px 0 12px; padding-bottom: 8px; border-bottom: 
 </style></head>
 <body>
 <h1>{html.escape(title)}</h1>
-<div class="sub">{total} photos · {summary} · Left: whole frame (red circle = detected eye position); right: zoomed eye crop</div>
+<div class="sub">{total} photos · {summary} · Left: whole frame (red circle = confirmed eye position; none when not reliably located); right: zoomed crop</div>
 {''.join(cards)}
 </body></html>"""
     out.write_text(doc, encoding="utf-8")

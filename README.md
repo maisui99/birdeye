@@ -52,10 +52,11 @@ Set `BIRDEYE_TORCH_THREADS` to limit torch threads per process (default 4).
 
 ## 3. Output
 
-- `report.html`: grouped by Sharp / Check / Blurry. On the left the whole frame (red circle = detected eye position),
-  on the right the zoomed eye crop — at a glance you can tell whether the circle is on an eye and whether it is sharp.
-- `report.csv`: filename, verdict, score, eye high-frequency energy, eye/body ratio, frame ratio, eye source
-  (`eye_source`: `model` = located by the detector, `rule` = heuristic fallback), notes, etc.
+- `report.html`: grouped by Sharp / Check / Blurry. On the left the whole frame (red circle = confirmed eye
+  position; no circle when the eye could not be reliably located), on the right the zoomed crop — at a glance
+  you can tell whether the circle is on an eye and whether it is sharp.
+- `report.csv`: filename, verdict, score, eye high-frequency energy, eye/body ratio, frame ratio, eye status
+  (`eye_located`, `eye_source` = `model` or empty, `eye_conf`), bird confidence, notes, etc.
 - `*.xmp`: same-name sidecar next to the original (`IMG_0001.CR3.xmp`); filter by rating or colour label in Lightroom.
 
 ### Sample report
@@ -72,10 +73,12 @@ matching manifest (local paths removed).
    and we crop the bird body to a working crop (long side normalised to 640).
 2. **Find the eye**: the local vision model GroundingDINO (open vocabulary) looks for `bird eye` / `bird head`
    directly on the bird crop. Degenerate eye boxes (too small, too large, too flat, touching the crop edge)
-   are filtered out; the highest-confidence eye box centre becomes the scoring point.
-   Only when the model gives no eye box do we fall back to pure rules (dark-core connected components +
-   bright ring + catchlight), restricted to the model's "bird head" box. Rule-based results are capped at
-   "Check" and flagged for manual review.
+   are filtered out. A box is only accepted as the eye when it passes the reliability gate:
+   eye-box confidence >= 0.30 (>= 0.40 when the detector gave no head box), the eye centre lies inside the
+   detector's "bird head" box when one exists, and the frame classifier has at least 0.10 confidence that
+   there is a bird. If nothing passes, the photo is marked as "eye not reliably located": no marker is drawn,
+   the sharpest spot on the body is scored instead, and the result is capped at "Check". This keeps circles
+   off wings, backs and twigs on photos where the eye is hidden, too small or out of frame.
 3. **Measure sharpness**: centred on the eye-box centre, a small window with half-size `0.6 × eye-box side`
    (8-24px) is scored with `high-frequency energy = pixel-level gradient energy − gradient energy after blur`
    (normalised by luminance). Measured at working scale: a sharp eye is ~0.18-0.66, slightly soft 0.13-0.18,
@@ -100,9 +103,10 @@ Measured on the same sharp original with synthetic Gaussian blur (at working sca
 - **Tiny birds in frame** (eye-box side < 20px at working scale, only a few pixels per eye): the sharpness
   number is unreliable; such photos are capped at "Check" with a note, and the zoomed crop should be checked by hand.
 - **Flying birds, backlit silhouettes, overall-dark black-headed birds**: the detector often gives no eye box
-  or lands on the head outline; we fall back to rules (restricted to the head box) with a "please verify" note,
-  capped at "Check"; with no candidate at all the note says the eye was not located. Occasionally a wing or
-  feather is still mistaken for an eye (< ~10%).
+  or lands on a wing/back outline; the reliability gate rejects it, the photo is marked "eye not reliably
+  located" (no circle, scored at the sharpest spot on the body) and capped at "Check". Among photos where the
+  gate accepts the box, a small share (~10%) can still point at a feather instead of the eye — check those
+  marked "Low bird-detection confidence" or "Eye is small in frame" first.
 - **Head tucked into feathers, or a bird facing away**: no visible eye; the result only reflects body sharpness.
 - **Multiple birds**: only the most salient bird is evaluated (merged masks are evaluated as one).
 - **RAW decoding** uses macOS ImageIO (the same decoder as Preview): the embedded full-size preview is tried
@@ -125,7 +129,9 @@ s_abs = min(1.0, max(0.0, peak_hf / 0.33))   # 0.33 = typical eye-window hf of a
 
 If "Sharp" results still look a bit soft, lower `0.33` (e.g. 0.28) to make scoring stricter overall;
 raise it for the opposite. The detector thresholds are in `src/birdeye/detector.py`
-(`BOX_THRESHOLD` / `TEXT_THRESHOLD`); just re-run after changing them, no rebuild needed.
+(`BOX_THRESHOLD` / `TEXT_THRESHOLD`); the eye reliability gate constants (`EYE_CONF_MIN`,
+`EYE_CONF_MIN_NO_HEAD`, `HEAD_PAD`, `BIRD_CONF_MIN`) are at the top of `src/birdeye/pipeline.py`.
+Just re-run after changing them, no rebuild needed.
 
 ## 7. Layout
 

@@ -17,7 +17,6 @@ from .focus import (
     candidates_from_boxes,
     combine,
     grade,
-    locate_eye_candidates,
     score_region,
     tile_metrics,
 )
@@ -47,7 +46,8 @@ class Result:
     bird_w: float = 0.0
     bird_h: float = 0.0
     eye_located: bool = False
-    eye_source: str = ""          # model = located by detector; rule = heuristic fallback
+    eye_source: str = ""          # model = accepted eye box from the detector, empty = not located
+    eye_conf: float = 0.0         # detector confidence of the accepted eye box
     bird_conf: float = 0.0
     note: str = ""
     elapsed: float = 0.0
@@ -131,6 +131,35 @@ def _select_bird(mask512: np.ndarray, saliency: list[dict]):
     return chosen, box
 
 
+# Acceptance gate for detector eye boxes. A box below these bars (or outside the
+# "bird head" box) is typically a wing patch, a back feather or a twig rather
+# than an eye -- in that case we report "eye not located" and draw no marker.
+EYE_CONF_MIN = 0.30          # minimum eye-box confidence when a head box exists
+EYE_CONF_MIN_NO_HEAD = 0.40  # stricter bar when the detector found no head box
+HEAD_PAD = 0.03              # tolerance around the head box (normalised)
+BIRD_CONF_MIN = 0.10         # classifier must have some confidence there is a bird
+
+
+def _reliable_eye(det: dict, bird_conf: float):
+    """Pick the first detector eye box that passes the reliability gate, or None."""
+    if bird_conf < BIRD_CONF_MIN:
+        return None
+    head = det["heads"][0] if det["heads"] else None
+    for e in det["eyes"]:
+        conf = float(e["conf"])
+        if head is not None:
+            if conf < EYE_CONF_MIN:
+                continue
+            cx, cy = (e["x0"] + e["x1"]) / 2, (e["y0"] + e["y1"]) / 2
+            if not (head["x0"] - HEAD_PAD <= cx <= head["x1"] + HEAD_PAD
+                    and head["y0"] - HEAD_PAD <= cy <= head["y1"] + HEAD_PAD):
+                continue
+        elif conf < EYE_CONF_MIN_NO_HEAD:
+            continue
+        return e
+    return None
+
+
 def analyze_image(path: Path, workdir: Path, make_visuals: bool = True,
                   full_res: bool = False) -> Result:
     t0 = time.time()
@@ -181,26 +210,18 @@ def analyze_image(path: Path, workdir: Path, make_visuals: bool = True,
 
         gray = crop_r.astype(np.float32) @ np.array([0.299, 0.587, 0.114], np.float32)
 
-        # First let the detector find the bird eye directly on the bird crop.
-        # Only if it finds no eye do we fall back to the rule-based locator,
-        # restricted to the detector's "bird head" box when available.
+        # Locate the bird eye with the detector, then only accept it when the box
+        # is trustworthy: confident enough, consistent with the "bird head" box
+        # (when the detector provides one), and the frame actually looks like a
+        # bird. Otherwise we do not pretend to know where the eye is.
         det = detector.detect(Image.fromarray(crop_r))
-        cands = candidates_from_boxes(det["eyes"], gray.shape)
-        if cands:
+        res.bird_conf = round(float(info.get("bird_conf", 0.0)), 3)
+        chosen = _reliable_eye(det, res.bird_conf)
+        cands = []
+        if chosen is not None:
+            cands = candidates_from_boxes([chosen], gray.shape)
             res.eye_source = "model"
-        else:
-            roi = None
-            if det["heads"]:
-                ch, cw = gray.shape[:2]
-                Lc = float(max(ch, cw))
-                hd = det["heads"][0]
-                pad = 0.12 * max(hd["x1"] - hd["x0"], hd["y1"] - hd["y0"])
-                roi = ((hd["x0"] - pad) * Lc, (hd["y0"] - pad) * Lc,
-                       (hd["x1"] + pad) * Lc, (hd["y1"] + pad) * Lc)
-            cands = locate_eye_candidates(gray, cov, roi=roi)
-            res.eye_source = "rule" if cands else ""
-            if cands:
-                res.note = "No eye box from the detector; eye position inferred by rules, please verify"
+            res.eye_conf = round(float(chosen["conf"]), 3)
         sc = score_region(crop_r, cov, cands)
         if not sc.get("ok"):
             res.note = sc.get("reason", "scoring failed")
@@ -209,7 +230,6 @@ def analyze_image(path: Path, workdir: Path, make_visuals: bool = True,
 
         peak = sc["peak"]
         res.eye_located = bool(sc["eye_located"])
-        res.bird_conf = round(float(info.get("bird_conf", 0.0)), 3)
         if res.bird_conf < 0.03:
             res.note = "Possible no bird in frame (please verify)"
         res.peak_hf = round(sc["peak_hf"], 5)
@@ -233,11 +253,14 @@ def analyze_image(path: Path, workdir: Path, make_visuals: bool = True,
                                   sc["eye_located"]), 1)
         res.grade = grade(res.score)
         if not res.eye_located:
-            res.note = "Eye not located; scored at the sharpest spot on the body"
-        # Rule-based fallback lands on feathers/twigs/claws about half the time,
-        # so never grant "Sharp" regardless of score.
-        elif res.eye_source == "rule" and res.grade == "Sharp":
-            res.grade = "Check"
+            if res.bird_conf < 0.03:
+                res.note = ("Possible no bird in frame (please verify); eye not reliably located, "
+                            "scored at the sharpest spot on the body")
+            else:
+                res.note = "Eye not reliably located; scored at the sharpest spot on the body"
+            # Without a confirmed eye we never claim the photo is sharp.
+            if res.grade == "Sharp":
+                res.grade = "Check"
         # If the eye is tiny in the crop (eye-box side < 20px) the window is
         # mostly surrounding feathers and the sharpness number is unreliable --
         # cap at "Check".
@@ -264,7 +287,8 @@ def analyze_image(path: Path, workdir: Path, make_visuals: bool = True,
                 if (dx * dx + dy * dy) ** 0.5 > rpx:
                     vis = {"x": top["x"], "y": top["y"]}
             res.crop = _save_crop(proxy_file, vis, (x0, y0, x1, y1), W, H, workdir, path.stem)
-            res.thumb = _save_thumb(proxy_file, workdir, path.stem, vis, (x0, y0, x1, y1), W, H)
+            res.thumb = _save_thumb(proxy_file, workdir, path.stem, vis, (x0, y0, x1, y1), W, H,
+                                    draw_circle=res.eye_located)
 
     except Exception as exc:
         res.error = f"{type(exc).__name__}: {exc}"
@@ -286,7 +310,8 @@ def _save_crop(proxy_file: Path, peak: dict, box, W, H, workdir: Path, stem: str
     return str(out)
 
 
-def _save_thumb(proxy_file: Path, workdir: Path, stem: str, peak: dict, box, W, H) -> str:
+def _save_thumb(proxy_file: Path, workdir: Path, stem: str, peak: dict, box, W, H,
+                draw_circle: bool = True) -> str:
     from PIL import ImageDraw
 
     x0, y0, x1, y1 = box
@@ -294,7 +319,9 @@ def _save_thumb(proxy_file: Path, workdir: Path, stem: str, peak: dict, box, W, 
     d = ImageDraw.Draw(img)
     cx = x0 + peak["x"] * (x1 - x0)
     cy = y0 + peak["y"] * (y1 - y0)
-    if not (x0 <= cx <= x1 and y0 <= cy <= y1):   # candidate outside the bird: skip drawing the circle
+    # Draw the marker only when the eye position is reliable and inside the bird;
+    # otherwise the thumbnail stays clean so we never point at a wing or a back.
+    if not draw_circle or not (x0 <= cx <= x1 and y0 <= cy <= y1):
         out = workdir / f"thumb_{stem[:32]}.jpg"
         img.thumbnail((520, 520), Image.LANCZOS)
         img.save(out, quality=88)
