@@ -57,6 +57,12 @@ birdeye scan ~/Pictures/2026 -r -o ~/2026筛选 -j 2 --write-xmp
   （`eye_source`：model = 检测模型定位，rule = 规则兜底）、备注等。
 - `*.xmp`：与原图同目录同名（`IMG_0001.CR3.xmp`），Lightroom 里直接按星级和颜色标签筛选。
 
+### 示例报告
+
+仓库里带了一份精简示例：[`docs/sample-report/report.html`](docs/sample-report/report.html)
+（23 张，取自一次 558 张真实鸟片扫描，覆盖「确定 / 疑似 / 跑焦」三档和各种备注）。
+下载后用浏览器打开即可；[`docs/sample-report/report.csv`](docs/sample-report/report.csv) 是对应的明细（已去掉本机路径）。
+
 ## 四、判定原理
 
 1. **找鸟**：macOS Vision 的前景实例掩码给出鸟的轮廓；掩码把花、枝条和鸟并成一个实例时，
