@@ -287,6 +287,15 @@ def analyze_image(path: Path, workdir: Path, make_visuals: bool = True,
         if res.bird_conf < 0.15 and res.grade == "Sharp":
             res.grade = "Check"
             res.note = (res.note + "; " if res.note else "") + "Low bird-detection confidence; eye position needs manual check"
+        # Keep score and verdict consistent: when the verdict was capped at
+        # "Check" (eye unconfirmed / too small / low bird confidence), the
+        # displayed score must stay below the "Sharp" boundary instead of
+        # showing e.g. "Check 100". The raw measurements remain in the CSV
+        # (peak_hf, ratio_body, global_ratio).
+        if res.grade == "Check" and res.score >= 60:
+            res.score = 59.9
+        elif res.grade == "Blurry" and res.score >= 32:
+            res.score = 31.9
 
         if make_visuals:
             # Display centre: prefer the top eye candidate so the marker does not fly to a corner on blurry shots

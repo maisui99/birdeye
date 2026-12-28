@@ -99,6 +99,10 @@ matching manifest (local paths removed).
    - **Check** (32-60): soft or position unverified, take a look
    - **Blurry** (<32): eye is clearly out of focus
 
+   The score always agrees with the verdict: when the eye cannot be confirmed and the result is capped at
+   Check, the score is capped at 59.9 too (no "Check 100"), while `peak_hf`, `ratio_body` and `global_ratio`
+   in the CSV keep the raw body measurements.
+
 Measured on the same sharp original with synthetic Gaussian blur (at working scale):
 
 | Sample | Score | Verdict |

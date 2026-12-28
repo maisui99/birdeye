@@ -49,7 +49,7 @@ def write_html(results, out: Path, title: str = "Bird-eye focus report") -> None
     assets = out.parent / "assets"
     cards = []
     for g in ["Sharp", "Check", "Blurry", "No bird"]:
-        items = sorted(groups.get(g, []), key=lambda r: -r.score)
+        items = sorted(groups.get(g, []), key=lambda r: (-r.score, -r.peak_hf))
         if not items:
             continue
         if g == "No bird":
@@ -71,7 +71,7 @@ def write_html(results, out: Path, title: str = "Bird-eye focus report") -> None
   </div>
   <div class="meta">
     <div class="name" title="{html.escape(r.path)}">{html.escape(r.name)}</div>
-    <div class="row"><span class="score">{r.score:.0f}</span><span class="bar"><i style="width:{r.score:.0f}%"></i></span></div>
+    <div class="row"><span class="score">{r.score:.1f}</span><span class="bar"><i style="width:{r.score:.1f}%"></i></span></div>
     <div class="kv">Eye sharpness {r.peak_hf:.4f} · Eye/body {r.ratio_body:.2f}× · Frame {r.global_ratio:.2f} · Source {html.escape(r.eye_source or "none")}</div>
     {note}
   </div>
