@@ -20,7 +20,9 @@ Requirements: macOS 14+ (uses Vision's foreground instance mask), Command Line T
 and call `./bin/birdeye` directly.
 
 On first run the eye detector `IDEA-Research/grounding-dino-tiny` is downloaded from HuggingFace
-(~1.3GB, cached under `~/.cache/huggingface`); fully offline afterwards.
+(~1.3GB, cached under `~/.cache/huggingface`) and the optional CLIP model used by the non-bird filter
+(`ViT-B/32`, ~340MB, installed by `install.sh` via `pip install clip`, cached under `~/.cache/clip`);
+fully offline afterwards. If CLIP is not installed the filter is skipped and everything still works.
 
 ## 2. Usage
 
@@ -54,7 +56,9 @@ Set `BIRDEYE_TORCH_THREADS` to limit torch threads per process (default 4).
 
 - `report.html`: grouped by Sharp / Check / Blurry. On the left the whole frame (red circle = confirmed eye
   position; no circle when the eye could not be reliably located), on the right the zoomed crop — at a glance
-  you can tell whether the circle is on an eye and whether it is sharp.
+  you can tell whether the circle is on an eye and whether it is sharp. Photos that are not birds at all
+  (people, the moon, landscapes, leaves…) are **skipped**: no score, no card, no images — just their file
+  names under a "No bird" heading at the bottom (and a `No bird` row in the CSV).
 - `report.csv`: filename, verdict, score, eye high-frequency energy, eye/body ratio, frame ratio, eye status
   (`eye_located`, `eye_source` = `model` or empty, `eye_conf`), bird confidence, notes, etc.
 - `*.xmp`: same-name sidecar next to the original (`IMG_0001.CR3.xmp`); filter by rating or colour label in Lightroom.
@@ -68,10 +72,15 @@ matching manifest (local paths removed).
 
 ## 4. How it works
 
-1. **Find the bird**: macOS Vision's foreground instance mask gives the bird outline; when the mask merges
+1. **Skip non-bird frames**: a whole-frame bird classifier (macOS Vision) is the first pass. When its bird
+   confidence is weak (< 0.03), the frame is checked with zero-shot CLIP against bird / person / moon /
+   plant / landscape prompts; if P(bird) < 0.40 the photo is not a bird and is skipped outright
+   (`No bird`, note `skipped: not a bird photo`) instead of being scored as a blurry bird. The CLIP check
+   is only used in the low-confidence zone, so sharp real birds that CLIP alone misjudges are not lost.
+2. **Find the bird**: macOS Vision's foreground instance mask gives the bird outline; when the mask merges
    flowers, twigs and the bird into one instance, the attention saliency box picks the "most bird-like" part,
    and we crop the bird body to a working crop (long side normalised to 640).
-2. **Find the eye**: the local vision model GroundingDINO (open vocabulary) looks for `bird eye` / `bird head`
+3. **Find the eye**: the local vision model GroundingDINO (open vocabulary) looks for `bird eye` / `bird head`
    directly on the bird crop. Degenerate eye boxes (too small, too large, too flat, touching the crop edge)
    are filtered out. A box is only accepted as the eye when it passes the reliability gate:
    eye-box confidence >= 0.30 (>= 0.40 when the detector gave no head box), the eye centre lies inside the
@@ -79,12 +88,12 @@ matching manifest (local paths removed).
    there is a bird. If nothing passes, the photo is marked as "eye not reliably located": no marker is drawn,
    the sharpest spot on the body is scored instead, and the result is capped at "Check". This keeps circles
    off wings, backs and twigs on photos where the eye is hidden, too small or out of frame.
-3. **Measure sharpness**: centred on the eye-box centre, a small window with half-size `0.6 × eye-box side`
+4. **Measure sharpness**: centred on the eye-box centre, a small window with half-size `0.6 × eye-box side`
    (8-24px) is scored with `high-frequency energy = pixel-level gradient energy − gradient energy after blur`
    (normalised by luminance). Measured at working scale: a sharp eye is ~0.18-0.66, slightly soft 0.13-0.18,
    clearly out of focus <0.13. The window is fixed — we never "pick the sharpest tile" around the eye, so
    sharper nearby feathers or noise cannot steal the measurement.
-4. **Score**: `(eye high-frequency energy / 0.33) ^ 0.85 × 100`, plus two adjustments: discount when the eye is
+5. **Score**: `(eye high-frequency energy / 0.33) ^ 0.85 × 100`, plus two adjustments: discount when the eye is
    clearly softer than the body (focus is elsewhere), and slightly when something else in the frame is sharper.
    - **Sharp** (>=60): eye is crisp, keep it
    - **Check** (32-60): soft or position unverified, take a look
@@ -145,6 +154,7 @@ birdeye/
 └── src/birdeye/
     ├── cli.py                 command line
     ├── bridge.py              invokes visionbridge
+    ├── birdcheck.py           CLIP zero-shot bird check (skip non-bird frames)
     ├── detector.py            GroundingDINO eye/head detection
     ├── focus.py               eye candidates, eye-window sharpness scoring
     ├── pipeline.py            per-image pipeline

@@ -19,6 +19,8 @@ fi
 echo "-> installing dependencies: numpy / Pillow / scipy / torch / transformers"
 .venv/bin/pip install -q --disable-pip-version-check --upgrade pip >/dev/null 2>&1 || true
 .venv/bin/pip install -q --disable-pip-version-check numpy Pillow scipy torch torchvision transformers
+echo "-> installing optional non-bird filter dependency: clip (OpenAI CLIP, ~340MB weights on first use)"
+.venv/bin/pip install -q --disable-pip-version-check clip || echo "  ! clip not installed; non-bird photos will not be auto-skipped"
 
 echo "-> compiling macOS native bridge (Vision + ImageIO)"
 if ! command -v swiftc >/dev/null 2>&1; then

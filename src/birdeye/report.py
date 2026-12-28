@@ -52,6 +52,13 @@ def write_html(results, out: Path, title: str = "Bird-eye focus report") -> None
         items = sorted(groups.get(g, []), key=lambda r: -r.score)
         if not items:
             continue
+        if g == "No bird":
+            # Not a bird (or no bird found): list the skipped files instead of
+            # showing empty cards.
+            names = ", ".join(html.escape(r.name) for r in items)
+            cards.append(f'<h2>No bird <span class="cnt">{len(items)} photos skipped</span></h2>')
+            cards.append(f'<div class="skipped">{names}</div>')
+            continue
         cards.append(f'<h2>{g} <span class="cnt">{len(items)} photos</span></h2>')
         cards.append('<div class="grid">')
         for r in items:
@@ -100,6 +107,7 @@ h2 {{ font-size: 16px; margin: 34px 0 12px; padding-bottom: 8px; border-bottom: 
 .bar i {{ display: block; height: 100%; background: linear-gradient(90deg,#d97706,#22c55e); }}
 .kv {{ font-size: 11.5px; color: #8b93a7; margin-top: 6px; }}
 .note {{ font-size: 11.5px; color: #d9a441; margin-top: 4px; }}
+.skipped {{ color: #8b93a7; font-size: 12px; line-height: 1.9; word-break: break-all; }}
 </style></head>
 <body>
 <h1>{html.escape(title)}</h1>

@@ -10,7 +10,7 @@ from pathlib import Path
 import numpy as np
 from PIL import Image
 
-from . import bridge, detector
+from . import birdcheck, bridge, detector
 from .focus import (
     CANONICAL_LONG_SIDE,
     _resize_long_side,
@@ -185,6 +185,18 @@ def analyze_image(path: Path, workdir: Path, make_visuals: bool = True,
         res.bird_x, res.bird_y, res.bird_w, res.bird_h = [round(v, 5) for v in box]
         proxy = Image.open(proxy_file).convert("RGB")
         W, H = proxy.size
+
+        # If Vision's own bird classifier is weak, ask CLIP whether there is a
+        # bird at all. People, the moon, landscapes, leaves and branches are
+        # skipped outright instead of being scored as blurry birds.
+        res.bird_conf = round(float(info.get("bird_conf", 0.0)), 3)
+        if res.bird_conf < 0.03:
+            p_bird = birdcheck.probability(proxy)
+            if p_bird is not None and p_bird < birdcheck.BIRD_MIN:
+                res.grade = "No bird"
+                res.note = "No bird detected (skipped: not a bird photo)"
+                res.elapsed = round(time.time() - t0, 3)
+                return res
 
         cov_full = np.array(
             Image.fromarray(bird_mask.astype(np.uint8) * 255).resize((W, H), Image.BILINEAR)
