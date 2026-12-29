@@ -141,7 +141,7 @@ def main(argv: list[str] | None = None) -> int:
     s.add_argument("-j", "--workers", type=int, default=0, help="worker processes (default: auto by image count; 1 for small batches)")
     s.add_argument("--write-xmp", action="store_true", help="write XMP rating and keywords (off by default)")
     s.add_argument("--force-xmp", action="store_true", help="overwrite existing XMP files")
-    s.add_argument("--full-res", action="store_true", help="re-check the candidate region at full resolution (slower, more accurate)")
+    s.add_argument("--full-res", action="store_true", help="deprecated: canonical eye-scale measurement now runs automatically")
     s.add_argument("--no-visuals", action="store_true", help="skip thumbnails; CSV only")
     s.add_argument("--json", action="store_true", help="also print JSON details")
     s.set_defaults(func=cmd_scan)

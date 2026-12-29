@@ -244,6 +244,56 @@ def eye_patch(shape: tuple[int, int], cand: dict, half_scale: float = 0.6,
     return x0, y0, x1, y1
 
 
+# ------------------------------------------------- canonical eye-scale measurement
+
+# Sharpness is measured with the eye box scaled to a fixed size, so a close-up
+# bird and a distant bird are judged on the same scale (the old working-scale
+# window mixed eye sizes from 8 to 100+ px and was not comparable).
+EYE_CANON_SIDE = 36.0     # eye-box side (px) at measurement scale
+EYE_CANON_MAX_UP = 5.0    # cap on upscale: beyond this the pixels are interpolated, not real detail
+EYE_MIN_PROXY_SIDE = 6.0  # below this (proxy px) even the capped upscale leaves too few real pixels
+CANON_MIN_PROXY_SIDE = 20.0  # canonical measurement trusted only at/above this proxy eye side (<=1.8x upscale)
+
+
+def eye_hf_canonical(proxy_rgb: np.ndarray, cx: float, cy: float, side: float) -> dict:
+    """High-frequency energy of the eye window at canonical eye scale.
+
+    cx, cy, side are in proxy pixels. A local patch (6x eye side) is extracted
+    with edge padding, rescaled so the eye side becomes EYE_CANON_SIDE (upscale
+    capped), and the window (half = 0.6 x eye side, 8..26 px) is scored with
+    tile_metrics. Returns {"ok", "hf", "eye_px", "scale"}.
+    """
+    from PIL import Image
+
+    if side < 2:
+        return {"ok": False}
+    h, w = proxy_rgb.shape[:2]
+    scale = min(EYE_CANON_SIDE / side, EYE_CANON_MAX_UP)
+    half_src = side * 3.0
+    ix0, iy0 = int(np.floor(cx - half_src)), int(np.floor(cy - half_src))
+    ix1, iy1 = int(np.ceil(cx + half_src)), int(np.ceil(cy + half_src))
+    pl, pt = max(0, -ix0), max(0, -iy0)
+    pr, pb = max(0, ix1 - w), max(0, iy1 - h)
+    patch = proxy_rgb[max(0, iy0):min(h, iy1), max(0, ix0):min(w, ix1)]
+    if patch.size == 0:
+        return {"ok": False}
+    if pl or pt or pr or pb:
+        patch = np.pad(patch, ((pt, pb), (pl, pr), (0, 0)), mode="edge")
+    nw, nh = max(8, int(round(patch.shape[1] * scale))), max(8, int(round(patch.shape[0] * scale)))
+    im = Image.fromarray(patch.astype(np.uint8)).resize((nw, nh), Image.LANCZOS if scale < 1 else Image.BICUBIC)
+    arr = np.asarray(im, dtype=np.float32)
+    gray = arr @ np.array([0.299, 0.587, 0.114], np.float32) if arr.ndim == 3 else arr
+    eye_px = side * scale
+    half = int(max(8, min(26, round(0.6 * eye_px))))
+    pcx, pcy = (cx - ix0 + pl) * scale, (cy - iy0 + pt) * scale
+    x0, y0 = int(max(0, round(pcx - half))), int(max(0, round(pcy - half)))
+    x1, y1 = int(min(nw, round(pcx + half))), int(min(nh, round(pcy + half)))
+    if x1 - x0 < 8 or y1 - y0 < 8:
+        return {"ok": False}
+    m = tile_metrics(gray[y0:y1, x0:x1])
+    return {"ok": True, "hf": float(m["hf"]), "eye_px": float(eye_px), "scale": float(scale)}
+
+
 # ---------------------------------------------------------------- scoring
 
 def score_region(rgb: np.ndarray, coverage: np.ndarray, eye_cands: list[dict] | None = None,
@@ -344,18 +394,18 @@ def grade(score: float) -> str:
 
 
 def combine(peak_hf: float, ratio_body: float, global_ratio: float,
-            eye_located: bool = True) -> float:
+            eye_located: bool = True, k: float = 0.33) -> float:
     """Combine into a 0-100 score (hf measured in the small window at the eye-box centre).
 
     At working scale (bird long side = 640), window hf at the eye is roughly:
       sharp eye ~0.18-0.66, slightly soft 0.13-0.18, clearly out of focus <0.13.
     So:
-      s_abs = (peak_hf / 0.33) ** 0.85   -> 0.18 scores ~60, 0.33+ scores ~100
+      s_abs = (peak_hf / k) ** 0.85   -> k=0.33 at working scale, k=0.26 at canonical eye scale
     Penalise when the eye is clearly softer than the body (ratio_body < 1,
     focus is elsewhere), and slightly when something else in the frame is
     sharper (global_ratio < 1).
     """
-    s_abs = min(1.0, max(0.0, peak_hf / 0.33))
+    s_abs = min(1.0, max(0.0, peak_hf / k))
     s = 100.0 * (s_abs ** 0.85)
     if ratio_body < 1.0:
         s *= max(0.55, 0.6 + 0.4 * ratio_body)

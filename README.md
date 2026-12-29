@@ -60,7 +60,7 @@ Set `BIRDEYE_TORCH_THREADS` to limit torch threads per process (default 4).
   (people, the moon, landscapes, leaves…) are **skipped**: no score, no card, no images — just their file
   names under a "No bird" heading at the bottom (and a `No bird` row in the CSV).
 - `report.csv`: filename, verdict, score, eye high-frequency energy, eye/body ratio, frame ratio, eye status
-  (`eye_located`, `eye_source` = `model` or empty, `eye_conf`), bird confidence, notes, etc.
+  (`eye_located`, `eye_source` = `model` / `head-zoom` / empty, `eye_conf`, `eye_px`), bird confidence, notes, etc.
 - `*.xmp`: same-name sidecar next to the original (`IMG_0001.CR3.xmp`); filter by rating or colour label in Lightroom.
 
 ### Sample report
@@ -85,7 +85,10 @@ matching manifest (local paths removed).
    are filtered out. A box is only accepted as the eye when it passes the reliability gate:
    eye-box confidence >= 0.30 (>= 0.40 when the detector gave no head box), the eye centre lies inside the
    detector's "bird head" box when one exists, and the frame classifier has at least 0.10 confidence that
-   there is a bird. If nothing passes, the photo is marked as "eye not reliably located": no marker is drawn,
+   there is a bird. **Head-zoom second pass:** when the first pass finds no reliable eye but did find a head
+   box, the head region is cut from the full-resolution proxy, padded and enlarged to 640 px, and the
+   detector runs again (eye confidence >= 0.35) — small / distant eyes become large enough to box.
+   If nothing passes, the photo is marked as "eye not reliably located": no marker is drawn,
    the sharpest spot on the body is scored instead, and the result is capped at "Check". This keeps circles
    off wings, backs and twigs on photos where the eye is hidden, too small or out of frame.
 4. **Measure sharpness**: centred on the eye-box centre, a small window with half-size `0.6 × eye-box side`
@@ -93,6 +96,13 @@ matching manifest (local paths removed).
    (normalised by luminance). Measured at working scale: a sharp eye is ~0.18-0.66, slightly soft 0.13-0.18,
    clearly out of focus <0.13. The window is fixed — we never "pick the sharpest tile" around the eye, so
    sharper nearby feathers or noise cannot steal the measurement.
+   **Canonical eye-scale rescue:** when the eye is confirmed and at least 20 px in the full-res proxy, a
+   second measurement rescales a local patch so the eye box is exactly 36 px, making close-up and distant
+   birds comparable (sharp ~0.18-0.42, soft ~0.07-0.15, out of focus <0.09 at that scale). This canonical
+   verdict is used only to *promote* a conservative working-scale result (e.g. a small-eyed bird capped at
+   Check) when it confirms a sharp eye; it never demotes a result, so proven grades cannot regress. Eyes
+   smaller than 20 px in the proxy stay on the working-scale measurement capped at Check, because heavy
+   upscaling would invent pixels rather than measure real detail.
 5. **Score**: `(eye high-frequency energy / 0.33) ^ 0.85 × 100`, plus two adjustments: discount when the eye is
    clearly softer than the body (focus is elsewhere), and slightly when something else in the frame is sharper.
    - **Sharp** (>=60): eye is crisp, keep it
@@ -113,8 +123,10 @@ Measured on the same sharp original with synthetic Gaussian blur (at working sca
 
 ## 5. Known limits
 
-- **Tiny birds in frame** (eye-box side < 20px at working scale, only a few pixels per eye): the sharpness
-  number is unreliable; such photos are capped at "Check" with a note, and the zoomed crop should be checked by hand.
+- **Tiny birds in frame** (eye-box side < 20px in the full-res proxy): heavy upscaling would measure
+  interpolation, not real detail, so these stay on the working-scale measurement capped at "Check" with a
+  note; the zoomed crop should be checked by hand. Slightly larger small eyes (>= 20px proxy) are measured
+  at canonical scale and can be promoted to Sharp when genuinely in focus.
 - **Flying birds, backlit silhouettes, overall-dark black-headed birds**: the detector often gives no eye box
   or lands on a wing/back outline; the reliability gate rejects it, the photo is marked "eye not reliably
   located" (no circle, scored at the sharpest spot on the body) and capped at "Check". Among photos where the
@@ -143,7 +155,9 @@ s_abs = min(1.0, max(0.0, peak_hf / 0.33))   # 0.33 = typical eye-window hf of a
 If "Sharp" results still look a bit soft, lower `0.33` (e.g. 0.28) to make scoring stricter overall;
 raise it for the opposite. The detector thresholds are in `src/birdeye/detector.py`
 (`BOX_THRESHOLD` / `TEXT_THRESHOLD`); the eye reliability gate constants (`EYE_CONF_MIN`,
-`EYE_CONF_MIN_NO_HEAD`, `HEAD_PAD`, `BIRD_CONF_MIN`) are at the top of `src/birdeye/pipeline.py`.
+`EYE_CONF_MIN_NO_HEAD`, `HEAD_PAD`, `BIRD_CONF_MIN`), the head-zoom bar (`ZOOM_EYE_CONF_MIN`) and the
+canonical-scale constant (`K_CANON`) are at the top of `src/birdeye/pipeline.py`; the canonical eye size and
+trust threshold (`EYE_CANON_SIDE`, `CANON_MIN_PROXY_SIDE`) are in `src/birdeye/focus.py`.
 Just re-run after changing them, no rebuild needed.
 
 ## 7. Layout

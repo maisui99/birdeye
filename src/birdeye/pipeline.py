@@ -13,13 +13,22 @@ from PIL import Image
 from . import birdcheck, bridge, detector
 from .focus import (
     CANONICAL_LONG_SIDE,
+    CANON_MIN_PROXY_SIDE,
     _resize_long_side,
     candidates_from_boxes,
     combine,
+    eye_hf_canonical,
     grade,
     score_region,
     tile_metrics,
 )
+
+# Normalisation constant for the absolute sharpness term at canonical eye scale
+# (eye box rescaled to 36 px). Calibrated on a 558-photo scan: sharp eyes cluster
+# at hf 0.18-0.42, soft eyes 0.07-0.15, out-of-focus eyes < 0.09.
+K_CANON = 0.26
+# Second-pass (head-zoom) eye-box confidence bar.
+ZOOM_EYE_CONF_MIN = 0.35
 
 RAW_EXT = {
     ".cr3", ".cr2", ".crw", ".nef", ".nrw", ".arw", ".srf", ".sr2", ".raf",
@@ -48,6 +57,7 @@ class Result:
     eye_located: bool = False
     eye_source: str = ""          # model = accepted eye box from the detector, empty = not located
     eye_conf: float = 0.0         # detector confidence of the accepted eye box
+    eye_px: float = 0.0           # eye-box side in proxy pixels (measurement input size)
     bird_conf: float = 0.0
     note: str = ""
     elapsed: float = 0.0
@@ -160,6 +170,69 @@ def _reliable_eye(det: dict, bird_conf: float):
     return None
 
 
+def _eye_to_proxy(eye: dict, Lr: float, sx: float, sy: float, x0: int, y0: int):
+    """Map an eye box (normalised to the working-crop long side) to proxy pixels."""
+    cx = ((eye["x0"] + eye["x1"]) / 2 * Lr) * sx + x0
+    cy = ((eye["y0"] + eye["y1"]) / 2 * Lr) * sy + y0
+    side = max(eye["x1"] - eye["x0"], eye["y1"] - eye["y0"]) * Lr * (sx + sy) / 2
+    return cx, cy, side
+
+
+def _head_zoom_eye(proxy: np.ndarray, head: dict, Lr: float, sx: float, sy: float,
+                   x0: int, y0: int, W: int, H: int):
+    """Second detection pass on an enlarged head crop.
+
+    When the first pass finds no reliable eye (or only a tiny one), the head box
+    is cut from the full-resolution proxy, padded and enlarged to 640 px, and the
+    detector is run again -- small / distant eyes become large enough to box.
+    Returns (eye box in working-crop normalised coords, conf, (cx, cy, side) in
+    proxy px) or None.
+    """
+    hx0 = head["x0"] * Lr * sx + x0
+    hy0 = head["y0"] * Lr * sy + y0
+    hx1 = head["x1"] * Lr * sx + x0
+    hy1 = head["y1"] * Lr * sy + y0
+    hw, hh = hx1 - hx0, hy1 - hy0
+    if hw < 8 or hh < 8:
+        return None
+    zx0 = max(0, int(hx0 - 0.30 * hw))
+    zy0 = max(0, int(hy0 - 0.30 * hh))
+    zx1 = min(W, int(hx1 + 0.30 * hw) + 1)
+    zy1 = min(H, int(hy1 + 0.30 * hh) + 1)
+    zcrop = proxy[zy0:zy1, zx0:zx1]
+    if zcrop.shape[0] < 12 or zcrop.shape[1] < 12:
+        return None
+    zr = _resize_long_side(zcrop, CANONICAL_LONG_SIDE, max_upscale=4.0)
+    det2 = detector.detect(Image.fromarray(zr))
+    Lz = float(max(zr.shape[:2]))
+    zsx = zcrop.shape[1] / zr.shape[1]
+    zsy = zcrop.shape[0] / zr.shape[0]
+    head2 = det2["heads"][0] if det2["heads"] else None
+    for e in det2["eyes"]:
+        conf = float(e["conf"])
+        if conf < ZOOM_EYE_CONF_MIN:
+            continue
+        cxz = (e["x0"] + e["x1"]) / 2
+        cyz = (e["y0"] + e["y1"]) / 2
+        if head2 is not None and not (
+            head2["x0"] - HEAD_PAD <= cxz <= head2["x1"] + HEAD_PAD
+            and head2["y0"] - HEAD_PAD <= cyz <= head2["y1"] + HEAD_PAD
+        ):
+            continue
+        ecx = cxz * Lz * zsx + zx0
+        ecy = cyz * Lz * zsy + zy0
+        eside = max(e["x1"] - e["x0"], e["y1"] - e["y0"]) * Lz * (zsx + zsy) / 2
+        box = {
+            "x0": ((ecx - eside / 2) - x0) / sx / Lr,
+            "y0": ((ecy - eside / 2) - y0) / sy / Lr,
+            "x1": ((ecx + eside / 2) - x0) / sx / Lr,
+            "y1": ((ecy + eside / 2) - y0) / sy / Lr,
+            "conf": conf,
+        }
+        return box, conf, (ecx, ecy, eside)
+    return None
+
+
 def analyze_image(path: Path, workdir: Path, make_visuals: bool = True,
                   full_res: bool = False) -> Result:
     t0 = time.time()
@@ -229,11 +302,23 @@ def analyze_image(path: Path, workdir: Path, make_visuals: bool = True,
         det = detector.detect(Image.fromarray(crop_r))
         res.bird_conf = round(float(info.get("bird_conf", 0.0)), 3)
         chosen = _reliable_eye(det, res.bird_conf)
-        cands = []
+        Lr = float(max(crop_r.shape[:2]))
+        sx = crop.shape[1] / crop_r.shape[1]
+        sy = crop.shape[0] / crop_r.shape[0]
+        eye_proxy = _eye_to_proxy(chosen, Lr, sx, sy, x0, y0) if chosen is not None else None
         if chosen is not None:
-            cands = candidates_from_boxes([chosen], gray.shape)
             res.eye_source = "model"
             res.eye_conf = round(float(chosen["conf"]), 3)
+        # Second pass: the first pass found no reliable eye -> re-detect on an
+        # enlarged head crop taken from the full-res proxy. (A reliable but small
+        # first-pass eye is kept: canonical-scale measurement already handles it.)
+        if chosen is None and det["heads"]:
+            zoom = _head_zoom_eye(np.asarray(proxy), det["heads"][0], Lr, sx, sy, x0, y0, W, H)
+            if zoom is not None:
+                chosen, zconf, eye_proxy = zoom
+                res.eye_source = "head-zoom"
+                res.eye_conf = round(zconf, 3)
+        cands = candidates_from_boxes([chosen], gray.shape) if chosen is not None else []
         sc = score_region(crop_r, cov, cands)
         if not sc.get("ok"):
             res.note = sc.get("reason", "scoring failed")
@@ -244,10 +329,13 @@ def analyze_image(path: Path, workdir: Path, make_visuals: bool = True,
         res.eye_located = bool(sc["eye_located"])
         if res.bird_conf < 0.03:
             res.note = "Possible no bird in frame (please verify)"
-        res.peak_hf = round(sc["peak_hf"], 5)
         res.ratio_body = round(sc["ratio_body"], 3)
         res.peak_x = round((x0 + peak["x"] * (x1 - x0)) / W, 5)
         res.peak_y = round((y0 + peak["y"] * (y1 - y0)) / H, 5)
+
+        # Working-scale score (the proven v6 behaviour) is the baseline.
+        res.peak_hf = round(sc["peak_hf"], 5)
+        working_side = (cands[0]["r"] / 0.55 * max(gray.shape[:2])) if cands else 0.0
 
         # Global comparison: sharpest spot on the bird vs. sharpest spot in the whole frame
         gray_all = np.asarray(proxy.convert("L"), dtype=np.float32)
@@ -261,31 +349,57 @@ def analyze_image(path: Path, workdir: Path, make_visuals: bool = True,
                 gmax = max(gmax, tile_metrics(tt)["hf"])
         res.global_ratio = round(min(1.0, sc["peak_hf"] / gmax), 3) if gmax > 0 else 1.0
 
-        res.score = round(combine(sc["peak_hf"], sc["ratio_body"], res.global_ratio,
-                                  sc["eye_located"]), 1)
-        res.grade = grade(res.score)
+        w_score = combine(sc["peak_hf"], sc["ratio_body"], res.global_ratio, sc["eye_located"])
+        w_grade = grade(w_score)
+        if not res.eye_located and w_grade == "Sharp":
+            w_grade = "Check"
+        if cands and working_side < 20 and w_grade == "Sharp":
+            w_grade = "Check"
+        # A confirmed but tiny eye (< 20px at working scale) cannot be measured
+        # reliably in either direction: cap at Check and also floor at Check so a
+        # soft-looking tiny window never false-grades a keepable bird as Blurry.
+        if cands and working_side < 20 and w_grade == "Blurry":
+            w_grade = "Check"
+            w_score = max(w_score, 32.0)
+        if res.bird_conf < 0.15 and w_grade == "Sharp":
+            w_grade = "Check"
+
+        # Canonical eye-scale measurement (eye box rescaled to 36 px) is only
+        # trusted when the eye is big enough in the full-res proxy that we are
+        # downscaling / mildly upscaling, not inventing pixels. It is used to
+        # PROMOTE a conservative working-scale verdict when it confirms a sharp
+        # eye (small / distant birds the working window could not judge); it never
+        # demotes a verdict, so proven results cannot regress.
+        rank = {"Blurry": 0, "Check": 1, "Sharp": 2}
+        canon = None
+        if res.eye_located and eye_proxy is not None and eye_proxy[2] >= CANON_MIN_PROXY_SIDE:
+            canon = eye_hf_canonical(np.asarray(proxy), *eye_proxy)
+            if not canon.get("ok"):
+                canon = None
+        promoted = False
+        if canon is not None:
+            c_score = combine(canon["hf"], sc["ratio_body"], res.global_ratio, True, k=K_CANON)
+            c_grade = grade(c_score)
+            if res.bird_conf < 0.15 and c_grade == "Sharp":
+                c_grade = "Check"
+            if rank[c_grade] > rank[w_grade]:
+                w_score, w_grade = c_score, c_grade
+                res.peak_hf = round(canon["hf"], 5)
+                res.eye_px = round(canon["eye_px"], 1)
+                promoted = True
+        res.score = round(w_score, 1)
+        res.grade = w_grade
+
+        # Notes reflect the final verdict.
         if not res.eye_located:
             if res.bird_conf < 0.03:
                 res.note = ("Possible no bird in frame (please verify); eye not reliably located, "
                             "scored at the sharpest spot on the body")
             else:
                 res.note = "Eye not reliably located; scored at the sharpest spot on the body"
-            # Without a confirmed eye we never claim the photo is sharp.
-            if res.grade == "Sharp":
-                res.grade = "Check"
-        # If the eye is tiny in the crop (eye-box side < 20px) the window is
-        # mostly surrounding feathers and the sharpness number is unreliable --
-        # cap at "Check".
-        if cands and res.grade == "Sharp":
-            eye_side = cands[0]["r"] / 0.55 * max(gray.shape[:2])
-            if eye_side < 20:
-                res.grade = "Check"
-                res.note = (res.note + "; " if res.note else "") + "Eye is small in frame; sharpness estimate is for reference only"
-        # When Vision is unsure there is a bird in frame (flying birds, occluded
-        # by branches, non-bird subjects) the eye candidate easily lands on a
-        # wing patch or a twig -- do not grant "Sharp".
-        if res.bird_conf < 0.15 and res.grade == "Sharp":
-            res.grade = "Check"
+        elif res.grade == "Check" and cands and working_side < 20 and not promoted:
+            res.note = (res.note + "; " if res.note else "") + "Eye is small in frame; sharpness estimate is for reference only"
+        if res.bird_conf < 0.15 and res.grade == "Check":
             res.note = (res.note + "; " if res.note else "") + "Low bird-detection confidence; eye position needs manual check"
         # Keep score and verdict consistent: when the verdict was capped at
         # "Check" (eye unconfirmed / too small / low bird confidence), the

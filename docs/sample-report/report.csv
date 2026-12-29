@@ -9,16 +9,16 @@ DSC01608.jpg,Sharp,98.9,0.38106,2.204,0.912,True,model,0.65,0.325,
 DSC07457.jpg,Sharp,99.8,0.52685,4.108,0.985,True,model,0.529,0.481,
 DSC03472.jpg,Sharp,99.5,0.32814,3.111,1.0,True,model,0.549,0.219,
 DSC01839.jpg,Sharp,98.6,0.53429,4.248,0.887,True,model,0.576,0.413,
-DSC02401.jpg,Check,59.3,0.19661,1.114,0.342,True,model,0.595,0.129,
-DSC06516.jpg,Check,58.5,0.18651,1.446,0.579,True,model,0.454,0.249,
+DSC02401.jpg,Check,59.3,0.19661,1.114,0.342,True,model,0.595,0.129,Low bird-detection confidence; eye position needs manual check
+DSC06516.jpg,Check,58.5,0.18651,1.446,0.579,True,model,0.454,0.249,Eye is small in frame; sharpness estimate is for reference only
 DSC00904.jpg,Check,57.8,0.17951,3.584,0.751,True,model,0.423,0.473,
 DSC04753.jpg,Check,59.9,0.39359,3.998,0.986,True,model,0.437,0.927,Eye is small in frame; sharpness estimate is for reference only
 DSC04949.jpg,Check,59.9,0.30782,3.363,0.901,True,model,0.423,0.718,Eye is small in frame; sharpness estimate is for reference only
 DSC01433.jpg,Check,59.9,0.36758,3.14,1.0,True,model,0.47,0.121,Low bird-detection confidence; eye position needs manual check
 DSC05580.jpg,Check,59.9,0.28432,1.749,0.656,True,model,0.6,0.136,Low bird-detection confidence; eye position needs manual check
-DSC06468.jpg,Check,59.8,0.19616,1.631,0.416,True,model,0.438,0.312,
+DSC06468.jpg,Sharp,70.0,0.18602,1.631,0.416,True,model,0.438,0.312,
 DSC04771.jpg,Blurry,31.6,0.09558,1.566,0.209,True,model,0.423,0.272,
 DSC04602.jpg,Blurry,30.2,0.08454,1.808,0.67,True,model,0.488,0.234,
-DSC04112.jpg,Blurry,29.9,0.08614,1.521,0.477,True,model,0.344,0.234,
+DSC04112.jpg,Check,39.2,0.09318,1.521,0.477,True,model,0.344,0.234,
 DSC09526.jpg,Blurry,28.4,0.07679,1.774,0.836,True,model,0.423,0.41,
 DSC00545.jpg,Blurry,28.1,0.08392,1.839,0.172,True,model,0.593,0.501,
