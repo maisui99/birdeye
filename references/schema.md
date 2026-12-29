@@ -15,6 +15,8 @@
 Logs and progress go to **stderr**; stdout stays parseable. `--grade`/`--limit`
 filter/slice `results` only (summary still describes the full run).
 
+`report.csv` is plain UTF-8 **without BOM** (safe for naive csv/pandas parsers).
+
 ## Result record fields
 
 | field | type | meaning |

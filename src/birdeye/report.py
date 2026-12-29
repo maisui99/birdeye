@@ -31,7 +31,7 @@ def write_csv(rows: list[dict], out: Path) -> None:
         out.write_text("")
         return
     fields = list(rows[0].keys())
-    with out.open("w", newline="", encoding="utf-8-sig") as f:
+    with out.open("w", newline="", encoding="utf-8") as f:
         w = csv.DictWriter(f, fieldnames=fields)
         w.writeheader()
         for r in rows:
