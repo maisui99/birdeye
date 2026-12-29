@@ -27,6 +27,14 @@ from .focus import (
 # (eye box rescaled to 36 px). Calibrated on a 558-photo scan: sharp eyes cluster
 # at hf 0.18-0.42, soft eyes 0.07-0.15, out-of-focus eyes < 0.09.
 K_CANON = 0.26
+# Smooth-plumage rescue: a tight eye window (half = TIGHT_HALF x eye side) that is
+# strong in absolute terms (>= TIGHT_MIN_HF) AND much stronger than the wide
+# window (>= TIGHT_RATIO x) signals "crisp eye on a featureless head", where the
+# wide window under-reads focus. Calibrated: true out-of-focus eyes stay below
+# TIGHT_MIN_HF even in the tight window, so this never rescues a genuinely soft eye.
+TIGHT_HALF = 0.3
+TIGHT_MIN_HF = 0.20
+TIGHT_RATIO = 1.8
 # Second-pass (head-zoom) eye-box confidence bar.
 ZOOM_EYE_CONF_MIN = 0.35
 
@@ -376,6 +384,15 @@ def analyze_image(path: Path, workdir: Path, make_visuals: bool = True,
             canon = eye_hf_canonical(np.asarray(proxy), *eye_proxy)
             if not canon.get("ok"):
                 canon = None
+            # Smooth-plumage rescue: a crisp eye on a featureless head is diluted
+            # by the wide (0.6) window. A tight (0.3) window that is both strong
+            # in absolute terms and much stronger than the wide window is the
+            # signature of "sharp eye, smooth surround" -> trust the tight one.
+            if canon is not None:
+                tight = eye_hf_canonical(np.asarray(proxy), *eye_proxy, half_factor=TIGHT_HALF)
+                if (tight.get("ok") and tight["hf"] >= TIGHT_MIN_HF
+                        and tight["hf"] >= TIGHT_RATIO * canon["hf"]):
+                    canon = tight
         promoted = False
         if canon is not None:
             c_score = combine(canon["hf"], sc["ratio_body"], res.global_ratio, True, k=K_CANON)

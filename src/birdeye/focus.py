@@ -255,13 +255,18 @@ EYE_MIN_PROXY_SIDE = 6.0  # below this (proxy px) even the capped upscale leaves
 CANON_MIN_PROXY_SIDE = 20.0  # canonical measurement trusted only at/above this proxy eye side (<=1.8x upscale)
 
 
-def eye_hf_canonical(proxy_rgb: np.ndarray, cx: float, cy: float, side: float) -> dict:
+def eye_hf_canonical(proxy_rgb: np.ndarray, cx: float, cy: float, side: float,
+                     half_factor: float = 0.6) -> dict:
     """High-frequency energy of the eye window at canonical eye scale.
 
     cx, cy, side are in proxy pixels. A local patch (6x eye side) is extracted
     with edge padding, rescaled so the eye side becomes EYE_CANON_SIDE (upscale
-    capped), and the window (half = 0.6 x eye side, 8..26 px) is scored with
-    tile_metrics. Returns {"ok", "hf", "eye_px", "scale"}.
+    capped), and the window (half = half_factor x eye side, 8..26 px) is scored
+    with tile_metrics. Returns {"ok", "hf", "eye_px", "scale"}.
+
+    half_factor=0.6 (default) includes some surrounding plumage; a tighter
+    half_factor (~0.3) isolates the eye itself, which matters for smooth-headed
+    birds whose crisp eye is diluted by featureless surround in the wide window.
     """
     from PIL import Image
 
@@ -284,7 +289,7 @@ def eye_hf_canonical(proxy_rgb: np.ndarray, cx: float, cy: float, side: float) -
     arr = np.asarray(im, dtype=np.float32)
     gray = arr @ np.array([0.299, 0.587, 0.114], np.float32) if arr.ndim == 3 else arr
     eye_px = side * scale
-    half = int(max(8, min(26, round(0.6 * eye_px))))
+    half = int(max(8, min(26, round(half_factor * eye_px))))
     pcx, pcy = (cx - ix0 + pl) * scale, (cy - iy0 + pt) * scale
     x0, y0 = int(max(0, round(pcx - half))), int(max(0, round(pcy - half)))
     x1, y1 = int(min(nw, round(pcx + half))), int(min(nh, round(pcy + half)))

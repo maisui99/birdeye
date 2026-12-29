@@ -103,6 +103,11 @@ matching manifest (local paths removed).
    Check) when it confirms a sharp eye; it never demotes a result, so proven grades cannot regress. Eyes
    smaller than 20 px in the proxy stay on the working-scale measurement capped at Check, because heavy
    upscaling would invent pixels rather than measure real detail.
+   **Smooth-plumage rescue:** on pale / featureless heads the wide eye window is diluted by smooth feathers
+   and under-reads a crisp eye (false "Blurry"). A tighter window (0.3x eye side) that is both strong in
+   absolute terms (hf >= 0.20) and much stronger than the wide window (>= 1.8x) is the signature of
+   "sharp eye, smooth surround"; only then is the tight measurement trusted, again promote-only. Genuinely
+   out-of-focus eyes stay below 0.20 even in the tight window, so they are never rescued.
 5. **Score**: `(eye high-frequency energy / 0.33) ^ 0.85 × 100`, plus two adjustments: discount when the eye is
    clearly softer than the body (focus is elsewhere), and slightly when something else in the frame is sharper.
    - **Sharp** (>=60): eye is crisp, keep it
@@ -156,7 +161,8 @@ If "Sharp" results still look a bit soft, lower `0.33` (e.g. 0.28) to make scori
 raise it for the opposite. The detector thresholds are in `src/birdeye/detector.py`
 (`BOX_THRESHOLD` / `TEXT_THRESHOLD`); the eye reliability gate constants (`EYE_CONF_MIN`,
 `EYE_CONF_MIN_NO_HEAD`, `HEAD_PAD`, `BIRD_CONF_MIN`), the head-zoom bar (`ZOOM_EYE_CONF_MIN`) and the
-canonical-scale constant (`K_CANON`) are at the top of `src/birdeye/pipeline.py`; the canonical eye size and
+canonical-scale constant (`K_CANON`) and the smooth-plumage rescue bars (`TIGHT_HALF`, `TIGHT_MIN_HF`,
+`TIGHT_RATIO`) are at the top of `src/birdeye/pipeline.py`; the canonical eye size and
 trust threshold (`EYE_CANON_SIDE`, `CANON_MIN_PROXY_SIDE`) are in `src/birdeye/focus.py`.
 Just re-run after changing them, no rebuild needed.
 
