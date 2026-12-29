@@ -7,6 +7,35 @@ on first run; afterwards it works fully offline.)
 
 ---
 
+## Use as an Agent Skill (skills.sh)
+
+birdeye ships a spec-compliant [`SKILL.md`](SKILL.md) (open [Agent Skills](https://agentskills.io)
+format), so any compatible agent (Claude Code, Cursor, Windsurf, …) can install and drive it:
+
+```bash
+npx skills add maisui99/birdeye            # install into the current project
+npx skills add maisui99/birdeye -g         # or user-wide
+npx skills add maisui99/birdeye --list     # inspect before installing
+```
+
+Once installed it appears on the [skills.sh](https://www.skills.sh) leaderboard (ranked by
+install telemetry). The skill teaches agents the machine interface below instead of scraping HTML.
+
+### Machine interface (for agents / scripts)
+
+```bash
+birdeye scan <dir> -o <report> --json   # one pure-JSON doc on stdout; logs on stderr
+birdeye one <file>                     # single-image JSON
+birdeye explain <file>                 # JSON + rationale lines
+birdeye schema                         # JSON Schema + exit codes + grade thresholds
+birdeye doctor                         # env readiness JSON (exit 0 ready / 4 not ready)
+```
+
+Exit codes: `0` ok · `2` partial failures · `3` no bird · `4` env not ready · `5` bad input.
+See [`references/schema.md`](references/schema.md) and [`references/grading.md`](references/grading.md).
+
+---
+
 ## 1. Install
 
 ```bash

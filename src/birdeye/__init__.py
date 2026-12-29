@@ -7,4 +7,4 @@ and can produce an HTML report, a CSV manifest and XMP rating sidecars
 (original files are never modified).
 """
 
-__version__ = "1.4.0"
+__version__ = "1.5.0"
